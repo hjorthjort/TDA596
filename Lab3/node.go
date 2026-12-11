@@ -1,0 +1,86 @@
+package main
+
+import (
+	"maps"
+	"math/big"
+	"sync"
+)
+
+// The state of a Chord node
+type Node struct {
+	mu          sync.RWMutex
+	SelfRef     NodeRef
+	Successors  []NodeRef
+	Predecessor *NodeRef
+	FingerTable []NodeRef // index 0 intentionally unused; entries 1..160
+	Files       map[string]string
+	SuccessorN  int
+	fingerNext  int
+}
+
+// Create a new Node with the given self-reference and successor list length
+func newNode(self NodeRef, successorCount int) *Node {
+	return &Node{SelfRef: self, SuccessorN: successorCount,
+		Successors: make([]NodeRef, 0, successorCount), FingerTable: make([]NodeRef, m+1), Files: make(map[string]string)}
+}
+
+func (n *Node) selfID() *big.Int {
+	return n.SelfRef.id()
+}
+
+// Return the first valid successor, or self if none are valid
+func (n *Node) successorLocked() NodeRef {
+	if len(n.Successors) > 0 && n.Successors[0].valid() {
+		return n.Successors[0]
+	}
+	return n.SelfRef
+}
+
+func (n *Node) create() {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.Predecessor = nil
+	n.Successors = []NodeRef{n.SelfRef}
+	for i := 1; i <= m; i++ {
+		n.FingerTable[i] = n.SelfRef
+	}
+}
+
+func (n *Node) quit() {
+	// Send files to the successor node
+	successor := n.successorLocked()
+
+	files := make(map[string]string, len(n.Files))
+	maps.Copy(files, n.Files)
+
+	// Transfer files to successor
+	for name, contents := range files {
+		var reply Empty
+		rpcCall(successor.Address, "PutFile", PutArgs{Name: name, Contents: contents}, &reply)
+	}
+}
+
+// Set the successor list to the given list, removing duplicates and invalid entries
+func (n *Node) setSuccessors(list []NodeRef) {
+	out := make([]NodeRef, 0, n.SuccessorN)
+	seen := map[string]bool{}
+	for _, r := range list {
+		if !r.valid() || seen[r.Address] {
+			continue
+		}
+		seen[r.Address] = true
+		out = append(out, r)
+		if len(out) == n.SuccessorN {
+			break
+		}
+	}
+
+	if len(out) == 0 {
+		out = []NodeRef{n.SelfRef}
+	}
+
+	n.mu.Lock()
+	n.Successors = out
+	n.FingerTable[1] = out[0]
+	n.mu.Unlock()
+}
