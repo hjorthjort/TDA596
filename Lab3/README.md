@@ -24,6 +24,22 @@ Join from a second terminal:
 
 For different machines, use reachable interface IP addresses instead of `$IP`, and allow peer-to-peer TCP traffic on the chosen ports.
 
+## View the running topology
+
+With your nodes running, start the viewer from `Lab3` in another terminal.
+
+```sh
+go run ./cmd/topology -ports 4170-4180
+```
+
+Open [the viewer on port 8080](http://127.0.0.1:8080). It reads `GetState` from each port in the inclusive range on `127.0.0.1`. Use `-host` if the nodes listen on a different IP, or `-web-port` if 8080 is busy.
+
+Each dot sits at its node’s ID on the 2¹⁶⁰-position Chord ring. Zero is at the top and IDs increase clockwise, so ID 2¹⁵⁹ is halfway around, at the bottom. Nearby IDs can share a pixel. Each port label connects to its dot and can be selected individually.
+
+An arrow from A to B means A lists B as a routing target. The initial view shows each node's first successor. Toggle predecessors, backup successors, or fingers to inspect those pointers, and select a node to see its routing table. A dashed node outline marks a referenced peer that did not report its own state in this scan, including peers outside the chosen range.
+
+The page refreshes three seconds after each scan while visible. Pause auto-refresh to inspect a snapshot, or refresh manually to see how the ring changes after a join or departure.
+
 ## Commands
 
 At each peer's prompt:
