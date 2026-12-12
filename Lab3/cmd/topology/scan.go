@@ -21,6 +21,7 @@ type nodeState struct {
 	Predecessor *nodeRef  `json:"predecessor"`
 	Successors  []nodeRef `json:"successors"`
 	Fingers     []nodeRef `json:"fingers"`
+	Diagnosis   diagnosis `json:"diagnosis"`
 }
 
 type snapshot struct {
@@ -29,6 +30,7 @@ type snapshot struct {
 	LastPort  int          `json:"lastPort"`
 	ScannedAt time.Time    `json:"scannedAt"`
 	Nodes     []*nodeState `json:"nodes"`
+	RingCount int          `json:"ringCount"`
 }
 
 func probe(ctx context.Context, address string) *nodeState {
@@ -83,5 +85,5 @@ sendPorts:
 			nodes = append(nodes, state)
 		}
 	}
-	return snapshot{Host: host, FirstPort: firstPort, LastPort: lastPort, ScannedAt: time.Now().UTC(), Nodes: nodes}
+	return snapshot{Host: host, FirstPort: firstPort, LastPort: lastPort, ScannedAt: time.Now().UTC(), Nodes: nodes, RingCount: diagnose(nodes)}
 }

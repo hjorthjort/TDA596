@@ -26,6 +26,14 @@ button, label { cursor: pointer; }
   display: flex; align-items: center; flex-wrap: wrap; gap: .75rem 1rem;
 }
 .page-header { justify-content: space-between; margin-bottom: 1.6rem; }
+#ring-status {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem 1rem;
+  padding: .65rem 1rem; margin-bottom: 1rem; border-inline-start: 3px solid #347964;
+  background: #e8f1ea; font-size: .88rem;
+}
+#ring-status[data-tone=warning] { border-color: #9c4a26; background: #fff1e6; }
+#ring-status[data-tone=partial] { border-color: #8c691e; background: #faf3da; }
+#ring-findings:empty { display: none; }
 .scope, #count, footer, .placeholder, .empty, .subtle { color: var(--muted); }
 .scope { margin-top: .5rem; font: .85rem/1.5 var(--mono); overflow-wrap: anywhere; }
 .controls, .layers { font-size: .85rem; }
@@ -71,6 +79,10 @@ footer { justify-content: space-between; padding: .75rem 1.2rem; }
   border: none; text-decoration: underline; font-size: .8rem;
 }
 .roster { margin-top: .75rem; }
+.roster .route { justify-content: space-between; flex-wrap: wrap; }
+.membership { font-size: .77rem; color: var(--muted); }
+.membership:is([data-kind=singleton], [data-kind=tail], [data-kind=missing]) { color: #8d401b; }
+.membership[data-kind=unresolved] { color: #786020; }
 .group { margin-top: 1.2rem; }
 .group h3 { font-size: .83rem; margin-bottom: .35rem; }
 .route { display: flex; align-items: baseline; gap: .6rem; border-top: 1px solid #e8ebe6; padding: .4rem 0; }

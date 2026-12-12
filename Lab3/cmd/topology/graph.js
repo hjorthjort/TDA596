@@ -2,7 +2,28 @@ function refKey(ref) {
   return JSON.stringify([ref.address, ref.id]);
 }
 
-function renderGraph(svg, nodes, enabledKinds, selectedKey, onSelect) {
+function graphBadge(diagnosis, ringCount) {
+  if (!diagnosis) return null;
+  switch (diagnosis.kind) {
+    case "singleton":
+    case "tail":
+    case "missing":
+      return {
+        text: diagnosis.kind === "singleton" && ringCount > 1 ? `Orphan · Ring ${diagnosis.ring}` : "Orphan",
+        color: "#994421",
+      };
+    case "unresolved":
+      return { text: "Unresolved", color: "#815f19" };
+    case "ring":
+      if (ringCount > 1) {
+        const colors = ["#29647d", "#77518a", "#31694b", "#895f22"];
+        return { text: `Ring ${diagnosis.ring}`, color: colors[(diagnosis.ring - 1) % colors.length] };
+      }
+  }
+  return null;
+}
+
+function renderGraph(svg, nodes, enabledKinds, selectedKey, onSelect, ringCount) {
   const focusedKey = svg.ownerDocument.activeElement?.dataset.key;
   svg.replaceChildren();
   svg.style.minWidth = "";
@@ -26,7 +47,7 @@ function renderGraph(svg, nodes, enabledKinds, selectedKey, onSelect) {
   // GetState sends hexadecimal IDs. Only peers with a Chord ID have a ring position.
   const hasID = ref => ref?.address && /^[0-9a-f]{1,40}$/i.test(ref.id);
   nodes = nodes.filter(node => hasID(node.self));
-  const observed = new Set(nodes.map(node => refKey(node.self)));
+  const observed = new Map(nodes.map(node => [refKey(node.self), node]));
   const refs = new Map(nodes.map(node => [refKey(node.self), node.self]));
   const links = new Map();
   for (const node of nodes) {
@@ -53,6 +74,7 @@ function renderGraph(svg, nodes, enabledKinds, selectedKey, onSelect) {
   const radius = Math.max(128, refs.size * 12);
   const labelRadius = radius + 16;
   const positions = new Map();
+  let maxLabelWidth = 45;
   for (const [key, ref] of refs) {
     const id = BigInt("0x" + ref.id);
     // Measure the upper half back from zero before converting to display coordinates.
@@ -60,8 +82,13 @@ function renderGraph(svg, nodes, enabledKinds, selectedKey, onSelect) {
     const right = id < ringSize / 2n;
     const turns = Number(right ? id : id - ringSize) / Number(ringSize);
     const phase = turns * 2 * Math.PI;
+    const port = ref.address.split(":").pop();
+    const badge = graphBadge(observed.get(key)?.diagnosis, ringCount);
+    const label = badge ? `${port} · ${badge.text}` : port;
+    const labelWidth = Math.max(45, Math.ceil(label.length * 7.3) + 10);
+    maxLabelWidth = Math.max(maxLabelWidth, labelWidth);
     positions.set(key, {
-      key, ref, id, right, angle: phase - Math.PI / 2,
+      key, ref, id, right, badge, label, labelWidth, angle: phase - Math.PI / 2,
       x: radius * Math.sin(phase), y: -radius * Math.cos(phase),
       labelY: -labelRadius * Math.cos(phase),
     });
@@ -84,9 +111,11 @@ function renderGraph(svg, nodes, enabledKinds, selectedKey, onSelect) {
     }
   }
   const extent = radius + 76;
-  svg.setAttribute("viewBox", [-extent, -extent, 2 * extent, 2 * extent].join(" "));
+  const halfWidth = extent + maxLabelWidth - 45;
+  svg.setAttribute("viewBox", [-halfWidth, -extent, 2 * halfWidth, 2 * extent].join(" "));
   if (refs.size > 12) {
-    svg.style.minWidth = svg.style.minHeight = `${2 * extent}px`;
+    svg.style.minWidth = `${2 * halfWidth}px`;
+    svg.style.minHeight = `${2 * extent}px`;
   }
   const markerDefs = draw(svg, "defs");
   for (const [kind, { color }] of Object.entries(styles)) {
@@ -151,10 +180,11 @@ function renderGraph(svg, nodes, enabledKinds, selectedKey, onSelect) {
   // Keep keyboard traversal in clockwise ID order, including IDs sharing a pixel.
   const ordered = [...positions.values()].sort((a, b) =>
     a.id < b.id ? -1 : a.id > b.id ? 1 : a.ref.address.localeCompare(b.ref.address));
-  for (const { key, ref, x, y, labelX, labelY, right } of ordered) {
+  for (const { key, ref, x, y, labelX, labelY, right, badge, label, labelWidth } of ordered) {
     const selected = key === selectedKey;
     const live = observed.has(key);
-    const title = `${ref.address} · ${ref.id} · ${live ? "Responded" : "Referenced only"}`;
+    const accent = badge?.color ?? (live ? "#4c7c6f" : "#9c8760");
+    const title = `${ref.address} · ${ref.id} · ${badge?.text ?? (live ? "Responded" : "Referenced only")}`;
     const group = draw(svg, "g", {
       transform: `translate(${x} ${y})`, "data-key": key, role: "button", tabindex: 0,
       "aria-label": title, "aria-pressed": selected, cursor: "pointer",
@@ -162,20 +192,19 @@ function renderGraph(svg, nodes, enabledKinds, selectedKey, onSelect) {
     draw(group, "title", {}, title);
     if (selected) draw(group, "circle", { r: nodeRadius + 4, fill: "none", stroke: "#6d9d90", "stroke-width": 1.3 });
     draw(group, "circle", {
-      class: "node-marker", r: nodeRadius, fill: live ? "#4c7c6f" : "#fcfaf4",
+      class: "node-marker", r: nodeRadius, fill: live ? accent : "#fcfaf4",
       stroke: live ? "#234c43" : "#9c8760", "stroke-width": 1.5, "stroke-dasharray": live ? "none" : "3 2",
     });
-    const labelWidth = 45;
     const left = labelX - x - (right ? 0 : labelWidth);
     draw(group, "rect", {
       x: left, y: labelY - y - 10, width: labelWidth, height: 20, rx: 5,
-      fill: selected ? "#234c43" : live ? "#edf5f0" : "#fcfaf4",
-      stroke: live ? "#4c7c6f" : "#9c8760", "stroke-dasharray": live ? "none" : "4 3",
+      fill: selected ? accent : badge ? "#fff" : live ? "#edf5f0" : "#fcfaf4",
+      stroke: accent, "stroke-dasharray": live ? "none" : "4 3",
     });
     draw(group, "text", {
       x: left + labelWidth / 2, y: labelY - y, "text-anchor": "middle", dy: ".34em", "font-size": 12, "font-weight": 600,
       "font-family": "ui-monospace, monospace", fill: selected ? "white" : "#263e38",
-    }, ref.address.split(":").pop());
+    }, label);
     group.addEventListener("click", () => onSelect(key));
     group.addEventListener("keydown", event => {
       if (event.key === "Enter" || event.key === " ") {

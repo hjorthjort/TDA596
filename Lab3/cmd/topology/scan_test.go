@@ -48,8 +48,8 @@ func TestScan(t *testing.T) {
 		}
 	}()
 	s := scan(t.Context(), "127.0.0.1", port, port)
-	want := nodeState{Self: self, Predecessor: &other, Successors: reply.Successors, Fingers: reply.Fingers}
-	if len(s.Nodes) != 1 || !reflect.DeepEqual(*s.Nodes[0], want) {
+	want := nodeState{Self: self, Predecessor: &other, Successors: reply.Successors, Fingers: reply.Fingers, Diagnosis: diagnosis{Kind: "unresolved", Target: &other}}
+	if s.RingCount != 0 || len(s.Nodes) != 1 || !reflect.DeepEqual(*s.Nodes[0], want) {
 		t.Fatalf("unexpected routing state: %+v", s.Nodes)
 	}
 	listener.Close()

@@ -8,6 +8,7 @@
   const known = new Map();
   let selected = null;
   let nodes = [];
+  let ringCount = 0;
   let lastData = null;
   let timer;
   let scanning = false;
@@ -33,7 +34,47 @@
 
   function drawGraph() {
     const kinds = new Set(Array.from(layers.querySelectorAll("input:checked"), input => input.value));
-    renderGraph(byID("graph"), nodes, kinds, selected, select);
+    renderGraph(byID("graph"), nodes, kinds, selected, select, ringCount);
+  }
+
+  function drawRingStatus() {
+    const status = byID("ring-status");
+    status.hidden = !nodes.length;
+    if (!nodes.length) return;
+    const orphans = nodes.filter(n => ["singleton", "tail", "missing"].includes(n.diagnosis.kind)).length;
+    const unresolved = nodes.filter(n => n.diagnosis.kind === "unresolved").length;
+    const findings = [];
+    if (orphans) findings.push(`${orphans} orphaned ${orphans === 1 ? "node" : "nodes"}`);
+    if (unresolved) findings.push(`${unresolved} ${unresolved === 1 ? "node has" : "nodes have"} an unresolved successor chain`);
+    let summary;
+    if (ringCount > 1) {
+      summary = `Split network · ${ringCount} closed rings`;
+    } else if (ringCount === 1 && !findings.length) {
+      summary = nodes.length === 1 ? "Single-node ring" : "All responding nodes form one ring";
+    } else {
+      summary = ringCount === 1 ? "One closed ring in this scan" : "No closed ring found in this scan";
+    }
+    status.dataset.tone = orphans || ringCount > 1 ? "warning" : unresolved ? "partial" : "healthy";
+    byID("ring-summary").textContent = summary;
+    byID("ring-findings").textContent = findings.join(" · ");
+  }
+
+  function describeNode(node) {
+    const { kind, ring, target } = node.diagnosis;
+    switch (kind) {
+      case "ring":
+        return { label: `Ring ${ring}`, detail: `Following first successors around ring ${ring} returns to this node.` };
+      case "singleton":
+        return { label: `Orphan · ring ${ring}`, detail: "This node names itself as its first successor while other nodes are responding." };
+      case "tail":
+        return { label: `Orphan → ring ${ring}`, detail: `The first-successor chain enters ring ${ring}, which bypasses this node.` };
+      case "missing":
+        return { label: "Orphan · broken chain", detail: refKey(node.self) === refKey(target)
+          ? "This node has no assigned first successor."
+          : `The chain stops at ${target.address}, which has no assigned first successor.` };
+      case "unresolved":
+        return { label: "Unresolved", detail: `The chain reaches ${target.address}. No peer reported that address with ID ${target.id} in this scan.` };
+    }
   }
 
   function group(title) {
@@ -58,6 +99,7 @@
       row.append(element("span", "subtle", "Unassigned"));
     }
     section.append(row);
+    return row;
   }
 
   function drawInspector() {
@@ -69,7 +111,12 @@
       inspector.append(element("p", "placeholder", message));
       if (nodes.length) {
         const roster = element("div", "roster", "");
-        for (const node of nodes) addRoute(roster, node.self);
+        for (const node of nodes) {
+          const row = addRoute(roster, node.self);
+          const status = element("span", "membership", describeNode(node).label);
+          status.dataset.kind = node.diagnosis.kind;
+          row.append(status);
+        }
         inspector.append(roster);
       }
       return;
@@ -83,6 +130,8 @@
       inspector.append(element("p", "group subtle", "Referenced only. This node did not report its own routing state in this scan."));
       return;
     }
+    const diagnosis = describeNode(node);
+    group(diagnosis.label).append(element("p", "subtle", diagnosis.detail));
     addRoute(group("Predecessor"), node.predecessor);
     const successors = group("Successor list");
     const refs = node.successors || [];
@@ -110,9 +159,10 @@
     empty.hidden = scan.nodes.length > 0;
     empty.textContent = "No Chord nodes responded in this port range.";
     const data = JSON.stringify(scan.nodes);
-    if (data === lastData) return;
+    if (data === lastData && scan.ringCount === ringCount) return;
     lastData = data;
     nodes = scan.nodes;
+    ringCount = scan.ringCount;
     observed.clear();
     known.clear();
     for (const node of nodes) {
@@ -123,6 +173,7 @@
       }
     }
     if (!known.has(selected)) selected = null;
+    drawRingStatus();
     drawGraph();
     drawInspector();
   }

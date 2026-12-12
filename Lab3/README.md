@@ -50,6 +50,14 @@ An arrow from A to B means A lists B as a routing target. The initial view shows
 
 The page refreshes three seconds after each scan while visible. Pause auto-refresh to inspect a snapshot, or refresh manually to see how the ring changes after a join or departure.
 
+### Reading ring diagnostics
+
+The viewer follows each responding node’s **first successor**. A **split network** means those pointers form two or more closed rings in the same scan. Each ring gets a number so you can identify its members even when finger-table or backup links cross between rings.
+
+A node is marked **Orphan** when its successor chain enters a ring that bypasses it, ends at a peer with no first successor, or points only to itself while other peers are present. A lone responding peer that points to itself forms a valid single-node ring. **Unresolved** means the chain reaches a peer whose address and ID were not observed together in this scan. This can happen when the port range covers only part of the ring.
+
+Select a port to see the reason for its status. The next scan recomputes membership, so you can watch transient orphans rejoin during stabilization.
+
 ## Commands
 
 At each peer's prompt:
