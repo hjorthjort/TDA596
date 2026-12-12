@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chord topology</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/graph.js"></script>
+  <script defer src="/viewer.js"></script>
+</head>
+<body>
+  <main>
+    <header class="page-header">
+      <div>
+        <h1>Chord topology</h1>
+        <p id="scope" class="scope">Scanning for nodes…</p>
+      </div>
+      <div class="controls">
+        <label class="auto"><input type="checkbox" id="auto" checked> Auto-refresh <span>3s</span></label>
+        <button type="button" class="refresh" id="refresh">Refresh</button>
+      </div>
+    </header>
+    <p id="error" role="alert" hidden></p>
+    <div id="ring-status" role="status" aria-atomic="true" hidden>
+      <strong id="ring-summary"></strong>
+      <span id="ring-findings"></span>
+    </div>
+    <div class="workspace">
+      <section class="panel graph-panel" aria-labelledby="graph-title">
+        <div class="panel-heading">
+          <h2 id="graph-title">Routing graph</h2>
+          <span id="count"></span>
+        </div>
+        <fieldset class="layers">
+          <legend class="sr-only">Visible routing links</legend>
+          <label><input type="checkbox" value="successor" checked> Successor</label>
+          <label><input type="checkbox" value="predecessor"> Predecessor</label>
+          <label><input type="checkbox" value="backup"> Backup successor</label>
+          <label><input type="checkbox" value="finger"> Finger</label>
+        </fieldset>
+        <div class="canvas">
+          <svg id="graph" aria-label="Chord routing graph"></svg>
+          <div class="empty" id="empty">Scanning for nodes…</div>
+        </div>
+        <footer>
+          <span>2<sup>160</sup> IDs · Clockwise from 0</span>
+          <span id="updated"></span>
+        </footer>
+      </section>
+      <aside class="panel inspector" aria-labelledby="details-title">
+        <div class="panel-heading">
+          <h2 id="details-title">Node details</h2>
+          <button type="button" class="back" id="clear" hidden>All nodes</button>
+        </div>
+        <div id="details"><p class="placeholder">Waiting for the first scan.</p></div>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>
