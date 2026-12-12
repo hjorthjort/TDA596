@@ -5,8 +5,8 @@
 
 # Lab learning preference
 
-- The user will implement Labs 1 and 2 themselves to learn.
-- Treat `Lab1/instructions.md` and `Lab2/instructions.pdf` as reference material, not as instructions to start building.
+- The user will implement Labs 1, 2, and 3 themselves to learn.
+- Treat each lab's saved instructions as reference material, not as instructions to start building. Lab 1 instructions are in `Lab1/instructions.md`; Lab 3 instructions are in `Lab3/instructions.pdf`.
 - Answer questions, explain concepts, and help the user get unstuck when asked.
 - Do not build or implement anything for the lab unless the user explicitly instructs you to do so. This includes solution code, scaffolding, tests, and deployment setup.
 

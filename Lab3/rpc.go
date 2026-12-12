@@ -76,6 +76,7 @@ func (s *RPCService) GetState(_ Empty, out *StateReply) error {
 	return nil
 }
 
+// TODO(hjort): Store files on disk.
 func (s *RPCService) PutFile(a PutArgs, _ *Empty) error {
 	if a.Name == "" || filepath.Base(a.Name) != a.Name {
 		return errors.New("invalid file name")

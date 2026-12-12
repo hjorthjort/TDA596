@@ -75,6 +75,7 @@ func (n *Node) find(id *big.Int, start NodeRef) (NodeRef, error) {
 	return nextNode, nil
 }
 
+// TODO(hjort): Set the finger table correctly immediately.
 func (n *Node) join(bootstrap NodeRef) error {
 	succ, err := n.find(n.selfID(), bootstrap)
 	if err != nil {

@@ -13,16 +13,16 @@ go build -o chord .
 On the first machine/terminal:
 
 ```sh
-./chord -a 128.8.126.63 -p 4170 --ts 1000 --tff 300 --tcp 1000 -r 4
+./chord -a $IP -p 4170 --ts 1000 --tff 300 --tcp 1000 -r 4
 ```
 
 Join from a second terminal:
 
 ```sh
-./chord -a 128.8.126.63 -p 4171 --ja 128.8.126.63 --jp 4170 --ts 1000 --tff 300 --tcp 1000 -r 4
+./chord -a $IP -p 4171 --ja $IP --jp 4170 --ts 1000 --tff 300 --tcp 1000 -r 4
 ```
 
-For different machines, use reachable interface IP addresses instead of `128.8.126.63`, and allow peer-to-peer TCP traffic on the chosen ports.
+For different machines, use reachable interface IP addresses instead of `$IP`, and allow peer-to-peer TCP traffic on the chosen ports.
 
 ## Commands
 
