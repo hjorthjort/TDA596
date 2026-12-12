@@ -76,6 +76,7 @@ Quit
 - Node identifiers and file keys are 160-bit SHA-1 values. `-i` accepts a decimal integer, a 40-character hexadecimal value, or a `0x`-prefixed hexadecimal value.
 - The finger table has 160 entries and is indexed from 1 through 160. The implementation refreshes one finger per `--tff` tick.
 - The successor list is maintained up to `-r` entries. The maintenance routines are periodic and network calls use timeouts.
-- This is a teaching/reference implementation, not a production DHT. It does not implement TLS, peer authentication, authorization, encrypted file storage, replicated file data, graceful key handoff, or adversarial-node defenses. The supplied assignment excerpt does not define those security requirements.
-- As with the assignment's stated consistency condition, a file can be lost if its owning node dies. There is no replication or persistent on-disk storage in this basic version; stored files are held in memory.
+- `StoreFile` attempts to copy each file to the owner's current successors. `Quit` sends local files to the first successor. A newly added successor can lack files stored before it joined the list.
+- This is a teaching/reference implementation, not a production DHT. It does not implement TLS, peer authentication, authorization, encrypted file storage, or adversarial-node defenses. The supplied assignment excerpt does not define those security requirements.
+- Each node stores files by basename in `db-<ID>` under its working directory. Use names distinct on the local filesystem. Restart with the same ID and working directory to recover the files. Clear the local `db-*` directories before starting a fresh ring.
 - Concurrent joins, partitions, simultaneous failures, and ring-repair corner cases require testing and may need further work for full correctness under demanding failure scenarios.

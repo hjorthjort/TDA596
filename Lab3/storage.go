@@ -1,9 +1,36 @@
 package main
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 )
+
+const tempDir = ".tmp"
+
+func (n *Node) openStorage(baseDir string) error {
+	dir := filepath.Join(baseDir, "db-"+n.selfID().String())
+	if err := os.MkdirAll(filepath.Join(dir, tempDir), 0700); err != nil {
+		return err
+	}
+
+	disk, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	entries, err := fs.ReadDir(disk.FS(), ".")
+	if err != nil {
+		disk.Close()
+		return err
+	}
+	for _, entry := range entries {
+		if entry.Type().IsRegular() {
+			n.Files[entry.Name()] = struct{}{}
+		}
+	}
+	n.disk = disk
+	return nil
+}
 
 func (n *Node) storeFile(path string) error {
 	data, err := os.ReadFile(path)
@@ -18,14 +45,11 @@ func (n *Node) storeFile(path string) error {
 
 	var reply Empty
 	if same(owner, n.SelfRef) {
-		// Store the file locally and replicate it to successors
-		n.Files[name] = string(data)
-
+		var ignored Empty
 		// Replicate the file to all valid successors
 		var seenOnce = make(map[string]bool)
 		for _, succ := range n.Successors {
 			if succ.valid() && !seenOnce[succ.Address] && !same(succ, n.SelfRef) {
-				var ignored Empty
 				rpcCall(succ.Address, "PutFile", PutArgs{Name: name, Contents: string(data)}, &ignored)
 				seenOnce[succ.Address] = true
 			}

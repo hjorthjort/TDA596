@@ -2,9 +2,11 @@ package main
 
 import (
 	"errors"
+	"io/fs"
 	"math/big"
 	"net"
 	"net/rpc"
+	"os"
 	"path/filepath"
 	"sort"
 	"time"
@@ -79,7 +81,7 @@ func (s *RPCService) GetState(_ Empty, out *StateReply) error {
 	return nil
 }
 
-func (s *RPCService) GetSuccessors(a Empty, out *SuccessorsReply) error {
+func (s *RPCService) GetSuccessors(_ Empty, out *SuccessorsReply) error {
 	n := s.N
 	n.mu.RLock()
 	defer n.mu.RUnlock()
@@ -87,21 +89,50 @@ func (s *RPCService) GetSuccessors(a Empty, out *SuccessorsReply) error {
 	return nil
 }
 
-// TODO(hjort): Store files on disk.
 func (s *RPCService) PutFile(a PutArgs, _ *Empty) error {
-	if a.Name == "" || filepath.Base(a.Name) != a.Name {
+	if !filepath.IsLocal(a.Name) || a.Name == "." || filepath.Base(a.Name) != a.Name {
 		return errors.New("invalid file name")
 	}
-	s.N.mu.Lock()
-	s.N.Files[a.Name] = a.Contents
-	s.N.mu.Unlock()
+	n := s.N
+	tmpFile, err := os.CreateTemp(filepath.Join(n.disk.Name(), tempDir), "")
+	if err != nil {
+		return err
+	}
+	tmpName := filepath.Join(tempDir, filepath.Base(tmpFile.Name()))
+	defer n.disk.Remove(tmpName)
+	if _, err := tmpFile.WriteString(a.Contents); err != nil {
+		tmpFile.Close()
+		return err
+	}
+	if err := tmpFile.Close(); err != nil {
+		return err
+	}
+
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if err := n.disk.Rename(tmpName, a.Name); err != nil {
+		return err
+	}
+	n.Files[a.Name] = struct{}{}
 	return nil
 }
 
 func (s *RPCService) GetFile(a GetArgs, out *GetReply) error {
 	s.N.mu.RLock()
 	defer s.N.mu.RUnlock()
-	out.Contents, out.Found = s.N.Files[a.Name]
+	*out = GetReply{}
+	if _, ok := s.N.Files[a.Name]; !ok {
+		return nil
+	}
+	data, err := s.N.disk.ReadFile(a.Name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	out.Contents = string(data)
+	out.Found = true
 	return nil
 }
 

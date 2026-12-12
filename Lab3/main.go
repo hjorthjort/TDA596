@@ -5,6 +5,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"log/slog"
 	"math/big"
 	"net"
 	"os"
@@ -13,6 +14,7 @@ import (
 )
 
 func main() {
+	slog.SetLogLoggerLevel(slog.LevelDebug) // Set log level to debug for detailed output
 	// Parse command-line arguments
 	addr := flag.String("a", "", "IP address to bind and advertise")
 	port := flag.Int("p", 0, "TCP port")
@@ -58,6 +60,10 @@ func main() {
 	}
 
 	n := newNode(makeRef(address, id), *r)
+	if err := n.openStorage("."); err != nil {
+		fatal("open storage: " + err.Error())
+	}
+	defer n.disk.Close()
 	if err = n.startListener(); err != nil {
 		fatal("listen: " + err.Error())
 	}

@@ -1,8 +1,10 @@
 package main
 
 import (
+	"log/slog"
 	"maps"
 	"math/big"
+	"os"
 	"sync"
 )
 
@@ -13,7 +15,8 @@ type Node struct {
 	Successors  []NodeRef
 	Predecessor *NodeRef
 	FingerTable []NodeRef // index 0 intentionally unused; entries 1..160
-	Files       map[string]string
+	Files       map[string]struct{}
+	disk        *os.Root
 	SuccessorN  int
 	fingerNext  int
 }
@@ -21,7 +24,7 @@ type Node struct {
 // Create a new Node with the given self-reference and successor list length
 func newNode(self NodeRef, successorCount int) *Node {
 	return &Node{SelfRef: self, SuccessorN: successorCount,
-		Successors: make([]NodeRef, 0, successorCount), FingerTable: make([]NodeRef, m+1), Files: make(map[string]string)}
+		Successors: make([]NodeRef, 0, successorCount), FingerTable: make([]NodeRef, m+1), Files: make(map[string]struct{})}
 }
 
 func (n *Node) selfID() *big.Int {
@@ -47,16 +50,28 @@ func (n *Node) create() {
 }
 
 func (n *Node) quit() {
-	// Send files to the successor node
+	n.mu.RLock()
 	successor := n.successorLocked()
+	if same(successor, n.SelfRef) {
+		n.mu.RUnlock()
+		return
+	}
+	files := maps.Clone(n.Files)
+	n.mu.RUnlock()
 
-	files := make(map[string]string, len(n.Files))
-	maps.Copy(files, n.Files)
-
-	// Transfer files to successor
-	for name, contents := range files {
-		var reply Empty
-		rpcCall(successor.Address, "PutFile", PutArgs{Name: name, Contents: contents}, &reply)
+	service := RPCService{N: n}
+	for name := range files {
+		// Read file locally
+		var file GetReply
+		if err := service.GetFile(GetArgs{Name: name}, &file); err != nil {
+			slog.Debug("Error reading file for handoff", "name", name, "error", err)
+			continue
+		}
+		// Send it to successor for storage.
+		if file.Found {
+			var reply Empty
+			rpcCall(successor.Address, "PutFile", PutArgs{Name: name, Contents: file.Contents}, &reply)
+		}
 	}
 }
 
