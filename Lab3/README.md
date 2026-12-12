@@ -26,7 +26,17 @@ For different machines, use reachable interface IP addresses instead of `$IP`, a
 
 ## View the running topology
 
-With your nodes running, start the viewer from `Lab3` in another terminal.
+To watch a local ring form, run this from `Lab3` and open the URL it prints.
+
+```sh
+./run-ring.sh 5
+```
+
+The viewer starts first. The script creates one peer, then adds a peer every four seconds until the ring reaches the requested size. To watch the routing arrows settle after each join, increase the delay with `JOIN_DELAY=8 ./run-ring.sh 5`. Use `JOIN_DELAY=0` for back-to-back joins. Once all peers have started, you can run `kill <peer-pid>` in another terminal to watch the remaining peers stabilize. Press Ctrl-C in the launcher's terminal to stop the experiment.
+
+Peers use consecutive loopback ports starting at 4170, and the viewer uses port 8080. To choose another range and let the viewer pick an available port, run `FIRST_PORT=5000 WEB_PORT=0 ./run-ring.sh 5`.
+
+To inspect nodes you have already started, run the viewer by itself from `Lab3`.
 
 ```sh
 go run ./cmd/topology -ports 4170-4180
