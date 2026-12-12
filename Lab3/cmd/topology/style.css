@@ -37,6 +37,17 @@ button, label { cursor: pointer; }
 .scope, #count, footer, .placeholder, .empty, .subtle { color: var(--muted); }
 .scope { margin-top: .5rem; font: .85rem/1.5 var(--mono); overflow-wrap: anywhere; }
 .controls, .layers { font-size: .85rem; }
+.ports-form {
+  display: grid; grid-template-columns: auto 15ch auto; align-items: center; gap: .35rem .5rem;
+}
+.ports-form input, .ports-form button {
+  padding: .4rem .55rem; border: 1px solid #99aba1; border-radius: 5px; background: white; color: var(--ink);
+}
+.ports-form input { width: 100%; font: .85rem var(--mono); }
+.ports-form button { font-weight: 600; }
+.ports-form button:hover { background: #edf5f0; }
+.ports-form input[aria-invalid=true] { border-color: #9c4a26; }
+#ports-error { grid-column: 1 / -1; max-width: 32ch; color: #8d401b; }
 .auto, .layers label { display: inline-flex; gap: .43rem; align-items: center; }
 .auto span { font: .75rem var(--mono); color: var(--muted); }
 input[type=checkbox] { margin: 0; width: 15px; height: 15px; accent-color: var(--successor); }
@@ -50,6 +61,18 @@ input[type=checkbox] { margin: 0; width: 15px; height: 15px; accent-color: var(-
 .panel { background: #fff; border: 1px solid var(--border); border-radius: 10px; min-width: 0; }
 .panel-heading { justify-content: space-between; padding: 1rem 1.2rem; border-bottom: 1px solid var(--border); }
 #count, footer { font-size: .78rem; }
+.files-panel { margin-top: 1rem; }
+#file-count { font-size: .78rem; color: var(--muted); }
+#files-empty { padding: 1rem 1.2rem; }
+#file-inventory { width: 100%; border-collapse: collapse; table-layout: fixed; text-align: left; }
+#file-inventory th, #file-inventory td { padding: .6rem 1.2rem; vertical-align: top; overflow-wrap: anywhere; }
+#file-inventory thead th { font-size: .8rem; color: var(--muted); }
+#file-inventory th:first-child { width: 40%; }
+#file-inventory tbody tr { border-top: 1px solid var(--border); }
+.filename, .file-locations { font: .82rem/1.5 var(--mono); }
+.filename { white-space: pre-wrap; }
+.file-locations { display: flex; flex-wrap: wrap; gap: .3rem 1rem; }
+.file-locations a { min-width: 0; color: var(--successor); }
 .layers { margin: 0; border: 0; padding: .78rem 1.2rem; }
 .layers label { font-weight: 550; }
 .layers label:has([value=successor]) { color: var(--successor); }

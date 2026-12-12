@@ -9,6 +9,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -36,13 +37,30 @@ func viewer(host string, firstPort, lastPort int) http.Handler {
 	// Multiple open tabs share the same concurrency limit for probing peers.
 	scanning := make(chan struct{}, 1)
 	mux.HandleFunc("GET /api/topology", func(w http.ResponseWriter, r *http.Request) {
+		query, err := url.ParseQuery(r.URL.RawQuery)
+		if err != nil {
+			http.Error(w, "invalid scan query", http.StatusBadRequest)
+			return
+		}
+		start, end := firstPort, lastPort
+		if ports, ok := query["ports"]; ok {
+			if len(ports) != 1 {
+				http.Error(w, "supply one port range", http.StatusBadRequest)
+				return
+			}
+			start, end, err = portRange(ports[0])
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+		}
 		select {
 		case scanning <- struct{}{}:
 			defer func() { <-scanning }()
 		case <-r.Context().Done():
 			return
 		}
-		state := scan(r.Context(), host, firstPort, lastPort)
+		state := scan(r.Context(), host, start, end)
 		if r.Context().Err() == nil {
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("Cache-Control", "no-store")

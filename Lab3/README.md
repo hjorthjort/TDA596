@@ -44,11 +44,15 @@ go run ./cmd/topology -ports 4170-4180
 
 Open [the viewer on port 8080](http://127.0.0.1:8080). It reads `GetState` from each port in the inclusive range on `127.0.0.1`. Use `-host` if the nodes listen on a different IP, or `-web-port` if 8080 is busy.
 
+To include a peer you started manually, edit **Port range** and choose **Apply**. For example, extend `4170-4174` to `4170-4175` to include a new peer on port 4175. You can also enter a single port. The viewer scans immediately, then uses that range for refreshes. The tab’s URL keeps the range across reloads.
+
 Each dot sits at its node’s ID on the 2¹⁶⁰-position Chord ring. Zero is at the top and IDs increase clockwise, so ID 2¹⁵⁹ is halfway around, at the bottom. Nearby IDs can share a pixel. Each port label connects to its dot and can be selected individually.
 
 An arrow from A to B means A lists B as a routing target. The initial view shows each node's first successor. Toggle predecessors, backup successors, or fingers to inspect those pointers, and select a node to see its routing table. A dashed node outline marks a referenced peer that did not report its own state in this scan, including peers outside the chosen range.
 
 The page refreshes three seconds after each scan while visible. Pause auto-refresh to inspect a snapshot, or refresh manually to see how the ring changes after a join or departure.
+
+The **Stored files** table lists each filename once and shows the addresses of all responding nodes that report storing it, including copies on multiple peers. Select an address to inspect that node. Changing the port range also changes which peers contribute to the table.
 
 ### Reading ring diagnostics
 

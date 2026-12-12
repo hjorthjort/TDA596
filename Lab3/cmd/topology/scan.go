@@ -9,8 +9,8 @@ import (
 	"time"
 )
 
-// GetState uses gob, which matches struct fields by name. Decode just the
-// routing fields so the viewer can run independently of the peer executable.
+// GetState uses gob, which matches struct fields by name, so the viewer can
+// decode a peer's state independently of the peer executable.
 type nodeRef struct {
 	Address string `json:"address"`
 	ID      string `json:"id"`
@@ -21,6 +21,7 @@ type nodeState struct {
 	Predecessor *nodeRef  `json:"predecessor"`
 	Successors  []nodeRef `json:"successors"`
 	Fingers     []nodeRef `json:"fingers"`
+	Files       []string  `json:"files"`
 	Diagnosis   diagnosis `json:"diagnosis"`
 }
 
@@ -46,7 +47,7 @@ func probe(ctx context.Context, address string) *nodeState {
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()
 
-	state := &nodeState{Successors: []nodeRef{}, Fingers: []nodeRef{}}
+	state := &nodeState{Successors: []nodeRef{}, Fingers: []nodeRef{}, Files: []string{}}
 	if err := client.Call("RPCService.GetState", struct{}{}, state); err != nil {
 		return nil
 	}

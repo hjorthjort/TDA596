@@ -2,6 +2,7 @@
   const byID = id => document.getElementById(id);
   const auto = byID("auto");
   const refresh = byID("refresh");
+  const portsInput = byID("ports");
   const layers = document.querySelector(".layers");
   const inspector = byID("details");
   const observed = new Map();
@@ -11,7 +12,22 @@
   let ringCount = 0;
   let lastData = null;
   let timer;
-  let scanning = false;
+  let activeRequest = null;
+  let activePorts = null;
+
+  function parsePorts(value) {
+    const match = /^(\d+)(?:\s*[-–]\s*(\d+))?$/.exec(value.trim());
+    if (!match) return null;
+    const first = Number(match[1]);
+    const last = Number(match[2] ?? match[1]);
+    if (first < 1 || last > 65535 || first > last) return null;
+    return first === last ? String(first) : `${first}-${last}`;
+  }
+
+  function showPortsError(invalid) {
+    portsInput.setAttribute("aria-invalid", String(invalid));
+    byID("ports-error").hidden = !invalid;
+  }
 
   function element(tag, className, text) {
     const el = document.createElement(tag);
@@ -102,6 +118,41 @@
     return row;
   }
 
+  function drawFiles() {
+    const holders = new Map();
+    for (const node of observed.values()) {
+      for (const name of new Set(node.files)) {
+        if (!holders.has(name)) holders.set(name, []);
+        holders.get(name).push(node.self);
+      }
+    }
+
+    const rows = document.createDocumentFragment();
+    for (const name of [...holders.keys()].sort()) {
+      const row = document.createElement("tr");
+      const filename = element("th", "filename", name);
+      filename.scope = "row";
+      const locations = document.createElement("td");
+      const links = element("div", "file-locations", "");
+      for (const ref of holders.get(name)) {
+        const link = element("a", "", ref.address);
+        link.href = "#details-title";
+        link.title = `Inspect ${ref.address}, ID ${ref.id}`;
+        link.addEventListener("click", () => select(refKey(ref)));
+        links.append(link);
+      }
+      locations.append(links);
+      row.append(filename, locations);
+      rows.append(row);
+    }
+    byID("file-rows").replaceChildren(rows);
+    byID("file-inventory").hidden = !holders.size;
+    byID("file-count").textContent = nodes.length ? `${holders.size} ${holders.size === 1 ? "file" : "files"} reported` : "";
+    const empty = byID("files-empty");
+    empty.hidden = holders.size > 0;
+    empty.textContent = nodes.length ? "Responding nodes reported no stored files." : "No nodes responded in this port range.";
+  }
+
   function drawInspector() {
     inspector.replaceChildren();
     const ref = known.get(selected);
@@ -173,6 +224,7 @@
       }
     }
     if (!known.has(selected)) selected = null;
+    drawFiles();
     drawRingStatus();
     drawGraph();
     drawInspector();
@@ -180,21 +232,31 @@
 
   function schedule() {
     clearTimeout(timer);
-    if (auto.checked && !document.hidden && !scanning) timer = setTimeout(scan, 3000);
+    if (auto.checked && !document.hidden && !activeRequest) timer = setTimeout(scan, 3000);
   }
 
   async function scan() {
-    if (scanning) return;
-    scanning = true;
+    if (activeRequest) return;
+    const request = new AbortController();
+    activeRequest = request;
     clearTimeout(timer);
     refresh.disabled = true;
     refresh.textContent = "Scanning…";
     try {
-      const response = await fetch("/api/topology", {cache: "no-store"});
+      const url = activePorts === null ? "/api/topology" : "/api/topology?ports=" + encodeURIComponent(activePorts);
+      const response = await fetch(url, {cache: "no-store", signal: request.signal});
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      showScan(await response.json());
+      const result = await response.json();
+      if (request !== activeRequest) return;
+      if (activePorts === null) {
+        activePorts = result.firstPort === result.lastPort ? String(result.firstPort) : `${result.firstPort}-${result.lastPort}`;
+        // Setting the default preserves any edits made while the first scan ran.
+        portsInput.defaultValue = activePorts;
+      }
+      showScan(result);
       byID("error").hidden = true;
     } catch (error) {
+      if (request !== activeRequest) return;
       const banner = byID("error");
       banner.textContent = `Scan failed (${error.message}). ` +
         (lastData === null ? "Check that the topology viewer is running." : "Showing the last successful scan.");
@@ -204,13 +266,33 @@
         byID("empty").textContent = "Waiting for a successful scan.";
       }
     } finally {
-      scanning = false;
-      refresh.disabled = false;
-      refresh.textContent = "Refresh";
-      schedule();
+      if (request === activeRequest) {
+        activeRequest = null;
+        refresh.disabled = false;
+        refresh.textContent = "Refresh";
+        schedule();
+      }
     }
   }
 
+  byID("ports-form").addEventListener("submit", event => {
+    event.preventDefault();
+    const ports = parsePorts(portsInput.value);
+    showPortsError(ports === null);
+    if (ports === null) {
+      portsInput.focus();
+      return;
+    }
+    activePorts = ports;
+    portsInput.value = ports;
+    const url = new URL(location.href);
+    url.searchParams.set("ports", ports);
+    history.replaceState(null, "", url);
+    activeRequest?.abort();
+    activeRequest = null;
+    scan();
+  });
+  portsInput.addEventListener("input", () => showPortsError(false));
   layers.addEventListener("change", drawGraph);
   byID("clear").addEventListener("click", () => select(null));
   refresh.addEventListener("click", scan);
@@ -219,5 +301,11 @@
     if (!document.hidden && auto.checked) scan();
     else schedule();
   });
+  const initialPorts = new URLSearchParams(location.search).get("ports");
+  if (initialPorts !== null) {
+    activePorts = parsePorts(initialPorts);
+    portsInput.value = activePorts ?? initialPorts;
+    showPortsError(activePorts === null);
+  }
   scan();
 })();

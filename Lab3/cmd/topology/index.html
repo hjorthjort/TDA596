@@ -16,6 +16,12 @@
         <p id="scope" class="scope">Scanning for nodes…</p>
       </div>
       <div class="controls">
+        <form id="ports-form" class="ports-form" novalidate>
+          <label for="ports">Port range</label>
+          <input type="text" id="ports" name="ports" placeholder="4170-4180" aria-describedby="ports-error" autocomplete="off" spellcheck="false">
+          <button type="submit">Apply</button>
+          <p id="ports-error" role="alert" hidden>Enter a port or an ascending range within 1–65535.</p>
+        </form>
         <label class="auto"><input type="checkbox" id="auto" checked> Auto-refresh <span>3s</span></label>
         <button type="button" class="refresh" id="refresh">Refresh</button>
       </div>
@@ -49,12 +55,23 @@
       </section>
       <aside class="panel inspector" aria-labelledby="details-title">
         <div class="panel-heading">
-          <h2 id="details-title">Node details</h2>
+          <h2 id="details-title" tabindex="-1">Node details</h2>
           <button type="button" class="back" id="clear" hidden>All nodes</button>
         </div>
         <div id="details"><p class="placeholder">Waiting for the first scan.</p></div>
       </aside>
     </div>
+    <section class="panel files-panel" id="files-panel" aria-labelledby="files-title">
+      <div class="panel-heading">
+        <h2 id="files-title">Stored files</h2>
+        <span id="file-count"></span>
+      </div>
+      <p class="placeholder" id="files-empty">Waiting for the first scan.</p>
+      <table id="file-inventory" aria-labelledby="files-title" hidden>
+        <thead><tr><th scope="col">File</th><th scope="col">Stored on</th></tr></thead>
+        <tbody id="file-rows"></tbody>
+      </table>
+    </section>
   </main>
 </body>
 </html>
