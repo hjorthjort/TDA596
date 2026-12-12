@@ -64,3 +64,7 @@ type GetReply struct {
 	Found    bool
 	Contents string
 }
+
+type SuccessorsReply struct {
+	Successors []NodeRef
+}

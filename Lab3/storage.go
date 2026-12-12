@@ -33,8 +33,8 @@ func (n *Node) storeFile(path string) error {
 		return (&RPCService{N: n}).PutFile(PutArgs{Name: name, Contents: string(data)}, &reply)
 	}
 
-	var state StateReply
-	if err := rpcCall(owner.Address, "GetState", Empty{}, &state); err != nil {
+	var state SuccessorsReply
+	if err := rpcCall(owner.Address, "GetSuccessors", Empty{}, &state); err != nil {
 		return err
 	}
 

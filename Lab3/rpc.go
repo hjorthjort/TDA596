@@ -12,6 +12,9 @@ import (
 
 type RPCService struct{ N *Node }
 
+const DIAL_TIMEOUT = 1500 * time.Millisecond
+const CALL_TIMEOUT = 2500 * time.Millisecond
+
 // GetReply is the reply type for the GetFile RPC method.
 func (s *RPCService) Ping(_ Empty, out *Empty) error {
 	*out = Empty{}
@@ -76,6 +79,14 @@ func (s *RPCService) GetState(_ Empty, out *StateReply) error {
 	return nil
 }
 
+func (s *RPCService) GetSuccessors(a Empty, out *SuccessorsReply) error {
+	n := s.N
+	n.mu.RLock()
+	defer n.mu.RUnlock()
+	out.Successors = append([]NodeRef(nil), n.Successors...)
+	return nil
+}
+
 // TODO(hjort): Store files on disk.
 func (s *RPCService) PutFile(a PutArgs, _ *Empty) error {
 	if a.Name == "" || filepath.Base(a.Name) != a.Name {
@@ -95,12 +106,12 @@ func (s *RPCService) GetFile(a GetArgs, out *GetReply) error {
 }
 
 func rpcCall(address, method string, args, reply any) error {
-	conn, err := net.DialTimeout("tcp", address, 1500*time.Millisecond)
+	conn, err := net.DialTimeout("tcp", address, DIAL_TIMEOUT)
 	if err != nil {
 		return err
 	}
 	defer conn.Close()
-	if err := conn.SetDeadline(time.Now().Add(2500 * time.Millisecond)); err != nil {
+	if err := conn.SetDeadline(time.Now().Add(CALL_TIMEOUT)); err != nil {
 		return err
 	}
 	client := rpc.NewClient(conn)

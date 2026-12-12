@@ -33,8 +33,8 @@ func (n *Node) repairSuccessorList() {
 
 	// Check which successors are alive by contacting them and retrieving their state. If a successor is alive, add it to the alive list along with its successors.
 	for _, candidate := range old {
-		var state StateReply
-		if err := rpcCall(candidate.Address, "GetState", Empty{}, &state); err == nil {
+		var state SuccessorsReply
+		if err := rpcCall(candidate.Address, "GetSuccessors", Empty{}, &state); err == nil {
 			alive = append(alive, candidate)
 			alive = append(alive, state.Successors...)
 			break
