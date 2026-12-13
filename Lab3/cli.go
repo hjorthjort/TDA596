@@ -86,7 +86,10 @@ func (n *Node) runCLI() {
 		case "printstate":
 			n.printState(os.Stdout)
 		case "quit", "exit":
-			n.quit()
+			if err := n.quit(); err != nil {
+				fmt.Println("Quit error:", err)
+				continue
+			}
 			return
 		default:
 			fmt.Println("Unknown command. Use Lookup, StoreFile, PrintState, or Quit.")

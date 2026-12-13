@@ -64,11 +64,16 @@ type StateReply struct {
 type PutArgs struct {
 	Name, Contents string
 	Owner          NodeRef
+	IfRevision     uint64 // reject a delayed copy if the destination has changed
 }
 
-type GetArgs struct{ Name string }
+type GetArgs struct {
+	Name      string
+	OwnedOnly bool // a replica transfer must read from the current owner
+}
 
 type GetReply struct {
+	Revision uint64
 	Found    bool
 	Contents string
 }

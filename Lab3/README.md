@@ -81,7 +81,7 @@ Quit
 - The finger table has 160 entries and is indexed from 1 through 160. The implementation refreshes one finger per `--tff` tick.
 - The successor list is maintained up to `-r` entries. The maintenance routines are periodic and network calls use timeouts.
 - On join, the new owner copies files in `(predecessor, self]` from its successor. If the successor's files or predecessor change during the copy, the join retries up to three attempts.
-- `StoreFile` attempts to copy each file to the owner's current successors. `Quit` sends owned files to the first successor. A newly added successor can lack files stored before it joined the list.
+- `StoreFile` copies the file to its owner and attempts to replicate it to the owner's successors. Stabilization copies primary files to new successors and retries failed copies. `Quit` waits for the immediate successor to have the primary files. A failed handoff returns to the prompt so you can retry.
 - This is a teaching/reference implementation, not a production DHT. It does not implement TLS, peer authentication, authorization, encrypted file storage, or adversarial-node defenses. The supplied assignment excerpt does not define those security requirements.
 - Each node stores files by basename in `db-<ID>` under its working directory. Use names distinct on the local filesystem. Restart with the same ID and working directory to recover the files. Clear the local `db-*` directories before starting a fresh ring.
 - Concurrent joins, partitions, simultaneous failures, and ring-repair corner cases require testing and may need further work for full correctness under demanding failure scenarios.

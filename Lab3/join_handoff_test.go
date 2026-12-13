@@ -3,6 +3,7 @@ package main
 import (
 	"math/big"
 	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -62,6 +63,48 @@ func TestJoinCopiesOwnedFiles(t *testing.T) {
 	}
 }
 
+func TestRetryFailedHandoff(t *testing.T) {
+	for _, action := range []string{"stabilize", "quit"} {
+		t.Run(action, func(t *testing.T) {
+			const name = "owner.txt"
+			owner := startHandoffTestNode(t, name)
+			owner.create()
+			path := filepath.Join(t.TempDir(), name)
+			if err := os.WriteFile(path, []byte("original"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := owner.storeFile(path); err != nil {
+				t.Fatal(err)
+			}
+			succ := startHandoffTestNode(t, "successor.txt")
+			if err := succ.join(owner.SelfRef); err != nil {
+				t.Fatal(err)
+			}
+
+			// Block the replica write until the successor list has settled.
+			if err := succ.disk.Mkdir(name, 0700); err != nil {
+				t.Fatal(err)
+			}
+			owner.stabilize()
+			succ.stabilize()
+			if action == "quit" && owner.quit() == nil {
+				t.Fatal("quit succeeded despite a failed file transfer")
+			}
+			if err := succ.disk.Remove(name); err != nil {
+				t.Fatal(err)
+			}
+			if action == "stabilize" {
+				owner.stabilize()
+			} else if err := owner.quit(); err != nil {
+				t.Fatal(err)
+			}
+			if data, err := succ.disk.ReadFile(name); err != nil || string(data) != "original" {
+				t.Fatalf("successor has %q, %v; want original contents", data, err)
+			}
+		})
+	}
+}
+
 func TestRejectStaleTransfers(t *testing.T) {
 	owner := openTestStore(t, t.TempDir())
 	owner.N.create()
@@ -76,5 +119,9 @@ func TestRejectStaleTransfers(t *testing.T) {
 	candidate := makeRef("localhost:4171", hashString(name))
 	if err := owner.Notify(NotifyArgs{Candidate: candidate, JoinRevision: before.Revision}, &Empty{}); err == nil {
 		t.Fatal("join accepted a stale file list")
+	}
+	delayed := PutArgs{Name: name, Contents: "old", IfRevision: before.Revision}
+	if err := owner.PutFile(delayed, &Empty{}); err == nil {
+		t.Fatal("a delayed copy overwrote a newer file")
 	}
 }

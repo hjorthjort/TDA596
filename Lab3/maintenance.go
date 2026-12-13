@@ -27,6 +27,26 @@ func (n *Node) stabilize() {
 	if err := rpcCall(succ.Address, "Notify", NotifyArgs{Candidate: n.SelfRef}, &ignored); err != nil {
 		return
 	}
+	n.repairReplicas()
+}
+
+func (n *Node) repairReplicas() {
+	var state StateReply
+	if err := (&RPCService{N: n}).GetState(Empty{}, &state); err != nil || state.Predecessor == nil {
+		return
+	}
+
+	// Remember successful copies while a peer stays in the successor list.
+	copied := make(map[NodeRef]uint64)
+	for _, succ := range state.Successors {
+		if same(succ, n.SelfRef) {
+			continue
+		}
+		if n.replicated[succ] == state.Revision || copyRange(state, succ, n.selfID()) == nil {
+			copied[succ] = state.Revision
+		}
+	}
+	n.replicated = copied
 }
 
 func (n *Node) repairSuccessorList() {

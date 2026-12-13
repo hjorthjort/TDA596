@@ -1,7 +1,7 @@
 package main
 
 import (
-	"log/slog"
+	"errors"
 	"math/big"
 	"os"
 	"sync"
@@ -16,7 +16,9 @@ type Node struct {
 	FingerTable []NodeRef // index 0 intentionally unused; entries 1..160
 	Files       map[string]struct{}
 	disk        *os.Root
-	revision    uint64 // changes when local files or the owned range change
+	revision    uint64             // changes when local files or the owned range change
+	replicated  map[NodeRef]uint64 // last revision copied to each successor by stabilize
+	leaving     bool
 	SuccessorN  int
 	fingerNext  int
 }
@@ -56,35 +58,31 @@ func (n *Node) create() {
 	}
 }
 
-func (n *Node) quit() {
-	n.mu.RLock()
-	successor := n.successorLocked()
-	if same(successor, n.SelfRef) {
-		n.mu.RUnlock()
-		return
+func (n *Node) quit() error {
+	var state StateReply
+	if err := (&RPCService{N: n}).GetState(Empty{}, &state); err != nil {
+		return err
 	}
-	var files []string
-	for name := range n.Files {
-		if n.ownsFileLocked(name) {
-			files = append(files, name)
+	if len(state.Successors) == 0 || same(state.Successors[0], n.SelfRef) {
+		if state.Predecessor != nil && !same(*state.Predecessor, n.SelfRef) {
+			return errors.New("waiting for a successor to hand files to")
 		}
+		return nil
 	}
-	n.mu.RUnlock()
-
-	service := RPCService{N: n}
-	for _, name := range files {
-		// Read file locally
-		var file GetReply
-		if err := service.GetFile(GetArgs{Name: name}, &file); err != nil {
-			slog.Debug("Error reading file for handoff", "name", name, "error", err)
-			continue
-		}
-		// Send it to successor for storage.
-		if file.Found {
-			var reply Empty
-			rpcCall(successor.Address, "PutFile", PutArgs{Name: name, Contents: file.Contents, Owner: n.SelfRef}, &reply)
-		}
+	if state.Predecessor == nil {
+		return errors.New("waiting for predecessor to determine file ownership")
 	}
+	successor := state.Successors[0]
+	if err := copyRange(state, successor, n.selfID()); err != nil {
+		return err
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.revision != state.Revision || !same(successor, n.successorLocked()) {
+		return errors.New("files or successor changed during handoff; retry Quit")
+	}
+	n.leaving = true
+	return nil
 }
 
 // Set the successor list to the given list, removing duplicates and invalid entries

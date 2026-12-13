@@ -62,7 +62,7 @@ func (s *RPCService) Notify(a NotifyArgs, _ *Empty) error {
 	n := s.N
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if a.JoinRevision != 0 && a.JoinRevision != n.revision {
+	if n.leaving || (a.JoinRevision != 0 && a.JoinRevision != n.revision) {
 		return errors.New("successor changed during join")
 	}
 	if n.Predecessor == nil || between(a.Candidate.id(), n.Predecessor.id(), n.selfID(), false) {
@@ -127,8 +127,16 @@ func (s *RPCService) PutFile(a PutArgs, _ *Empty) error {
 
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if a.Owner.valid() && n.ownsFileLocked(a.Name) != same(a.Owner, n.SelfRef) {
-		return errors.New("file owner changed during store")
+	if a.IfRevision != 0 && a.IfRevision != n.revision {
+		return errors.New("destination changed during copy")
+	}
+	if a.Owner.valid() {
+		if n.leaving {
+			return errors.New("node is leaving")
+		}
+		if n.ownsFileLocked(a.Name) != same(a.Owner, n.SelfRef) {
+			return errors.New("file owner changed during store")
+		}
 	}
 	if err := n.disk.Rename(tmpName, a.Name); err != nil {
 		return err
@@ -141,7 +149,10 @@ func (s *RPCService) PutFile(a PutArgs, _ *Empty) error {
 func (s *RPCService) GetFile(a GetArgs, out *GetReply) error {
 	s.N.mu.RLock()
 	defer s.N.mu.RUnlock()
-	*out = GetReply{}
+	*out = GetReply{Revision: s.N.revision}
+	if a.OwnedOnly && !s.N.ownsFileLocked(a.Name) {
+		return errors.New("file owner changed during copy")
+	}
 	if _, ok := s.N.Files[a.Name]; !ok {
 		return nil
 	}
