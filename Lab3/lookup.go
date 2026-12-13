@@ -75,17 +75,28 @@ func (n *Node) find(id *big.Int, start NodeRef) (NodeRef, error) {
 	return nextNode, nil
 }
 
-// TODO(hjort): Set the finger table correctly immediately.
 func (n *Node) join(bootstrap NodeRef) error {
-	succ, err := n.find(n.selfID(), bootstrap)
-	if err != nil {
-		return err
-	}
-	n.setSuccessors([]NodeRef{succ})
+	self := n.selfID()
+	fingers := make([]NodeRef, m+1)
 	for i := 1; i <= m; i++ {
-		n.mu.Lock()
-		n.FingerTable[i] = succ
-		n.mu.Unlock()
+		start := jump(self, i)
+		if i > 1 && between(start, self, fingers[i-1].id(), true) {
+			fingers[i] = fingers[i-1]
+			continue
+		}
+		owner, err := n.find(start, bootstrap)
+		if err != nil {
+			return err
+		}
+		// If the old ring's answer passes us clockwise from start, we now own it.
+		if between(owner.id(), self, start, false) {
+			owner = n.SelfRef
+		}
+		fingers[i] = owner
 	}
+	n.mu.Lock()
+	n.Successors = []NodeRef{fingers[1]}
+	n.FingerTable = fingers
+	n.mu.Unlock()
 	return nil
 }
