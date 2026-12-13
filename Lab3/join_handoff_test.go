@@ -33,6 +33,26 @@ func TestLookupWithDepartedFinger(t *testing.T) {
 	}
 }
 
+func TestRejoinWithStaleFinger(t *testing.T) {
+	// The ring has stabilized without 30, but 10's finger for 26 still points
+	// to 30. Its listener is back up when it looks up its first finger at 31.
+	a := newFingerTestNode(t, big.NewInt(10))
+	b := newFingerTestNode(t, big.NewInt(20))
+	restarting := newFingerTestNode(t, big.NewInt(30))
+	a.setSuccessors([]NodeRef{b.SelfRef})
+	b.setSuccessors([]NodeRef{a.SelfRef})
+	a.Predecessor = &b.SelfRef
+	b.Predecessor = &a.SelfRef
+	a.FingerTable[5] = restarting.SelfRef
+
+	if err := restarting.join(a.SelfRef); err != nil {
+		t.Fatal(err)
+	}
+	if got := restarting.Successors; len(got) != 1 || got[0] != a.SelfRef {
+		t.Fatalf("successors after rejoin = %v, want [%v]", got, a.SelfRef)
+	}
+}
+
 func TestJoinCopiesOwnedFiles(t *testing.T) {
 	old := startHandoffTestNode(t, "golf.txt")
 	old.create()

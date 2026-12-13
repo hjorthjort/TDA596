@@ -10,6 +10,10 @@ var maxSteps = 160 // Maximum number of steps to take when searching for a succe
 
 // Ask node n to find the successor of id or a better node to continue the search with
 func (n *Node) find_successor(id *big.Int) (bool, NodeRef, error) {
+	// A stale finger can reach us mid-join. Let the caller try its fallback successor.
+	if len(n.Successors) == 0 {
+		return false, NodeRef{}, errors.New("node is joining")
+	}
 	if between(id, n.selfID(), n.successorLocked().id(), true) {
 		return true, n.successorLocked(), nil
 	} else {
