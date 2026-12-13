@@ -82,7 +82,12 @@ func main() {
 		}
 
 		bootstrap = state.Self
-		if err = n.join(bootstrap); err != nil {
+		err = n.join(bootstrap)
+		for retry := 0; err != nil && retry < 2; retry++ {
+			time.Sleep(time.Second)
+			err = n.join(bootstrap)
+		}
+		if err != nil {
 			fatal("join failed: " + err.Error())
 		}
 		fmt.Printf("Joined ring via %s (ID %s)\n", bootstrap.Address, n.SelfRef.ID)

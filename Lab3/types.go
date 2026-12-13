@@ -35,8 +35,9 @@ type StepArgs struct {
 }
 
 type StepReply struct {
-	Found bool
-	Node  NodeRef
+	Found     bool
+	Node      NodeRef
+	Successor NodeRef
 }
 
 type PredReply struct {
@@ -44,11 +45,15 @@ type PredReply struct {
 	Predecessor    NodeRef
 }
 
-type NotifyArgs struct{ Candidate NodeRef }
+type NotifyArgs struct {
+	Candidate    NodeRef
+	JoinRevision uint64 // nonzero when confirming a join after its files were copied
+}
 
 type Empty struct{}
 
 type StateReply struct {
+	Revision    uint64
 	Self        NodeRef
 	Successors  []NodeRef
 	Predecessor *NodeRef
@@ -56,7 +61,10 @@ type StateReply struct {
 	Files       []string
 }
 
-type PutArgs struct{ Name, Contents string }
+type PutArgs struct {
+	Name, Contents string
+	Owner          NodeRef
+}
 
 type GetArgs struct{ Name string }
 

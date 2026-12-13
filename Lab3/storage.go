@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -43,34 +45,59 @@ func (n *Node) storeFile(path string) error {
 		return err
 	}
 
-	var reply Empty
-	if same(owner, n.SelfRef) {
-		var ignored Empty
-		// Replicate the file to all valid successors
-		var seenOnce = make(map[string]bool)
-		for _, succ := range n.Successors {
-			if succ.valid() && !seenOnce[succ.Address] && !same(succ, n.SelfRef) {
-				rpcCall(succ.Address, "PutFile", PutArgs{Name: name, Contents: string(data)}, &ignored)
-				seenOnce[succ.Address] = true
-			}
-		}
-		return (&RPCService{N: n}).PutFile(PutArgs{Name: name, Contents: string(data)}, &reply)
-	}
-
 	var state SuccessorsReply
 	if err := rpcCall(owner.Address, "GetSuccessors", Empty{}, &state); err != nil {
 		return err
 	}
-
-	var seenOnce = make(map[string]bool)
+	file := PutArgs{Name: name, Contents: string(data), Owner: owner}
+	if err := rpcCall(owner.Address, "PutFile", file, &Empty{}); err != nil {
+		return err
+	}
 	for _, succ := range state.Successors {
-		if succ.valid() && !same(succ, owner) && !seenOnce[succ.Address] {
-			var ignored Empty
-			rpcCall(succ.Address, "PutFile", PutArgs{Name: name, Contents: string(data)}, &ignored)
-			seenOnce[succ.Address] = true
+		if !same(succ, owner) {
+			rpcCall(succ.Address, "PutFile", file, &Empty{})
 		}
 	}
-	return rpcCall(owner.Address, "PutFile", PutArgs{Name: name, Contents: string(data)}, &reply)
+	return nil
+}
+
+// A joining node takes (predecessor, self] from its successor.
+func (n *Node) takeOwnership(succ NodeRef) (NodeRef, error) {
+	var state StateReply
+	if err := rpcCall(succ.Address, "GetState", Empty{}, &state); err != nil {
+		return NodeRef{}, err
+	}
+	if state.Predecessor == nil && len(state.Successors) > 0 && same(state.Successors[0], succ) {
+		state.Predecessor = &succ // singleton before its first stabilization
+	}
+	if state.Predecessor == nil || !between(n.selfID(), state.Predecessor.id(), succ.id(), false) {
+		return NodeRef{}, errors.New("successor does not own the joining range")
+	}
+	local := RPCService{N: n}
+	for _, name := range state.Files {
+		if !between(hashString(name), state.Predecessor.id(), n.selfID(), true) {
+			continue
+		}
+		var file GetReply
+		if err := rpcCall(succ.Address, "GetFile", GetArgs{Name: name}, &file); err != nil {
+			return NodeRef{}, err
+		}
+		if !file.Found {
+			return NodeRef{}, fmt.Errorf("%q missing at owner", name)
+		}
+		if err := local.PutFile(PutArgs{Name: name, Contents: file.Contents}, &Empty{}); err != nil {
+			return NodeRef{}, err
+		}
+	}
+	args := NotifyArgs{Candidate: n.SelfRef, JoinRevision: state.Revision}
+	if err := rpcCall(succ.Address, "Notify", args, &Empty{}); err != nil {
+		// The successor might have accepted us before its reply was lost.
+		var current PredReply
+		if rpcCall(succ.Address, "GetPredecessor", Empty{}, &current) != nil || !same(current.Predecessor, n.SelfRef) {
+			return NodeRef{}, err
+		}
+	}
+	return *state.Predecessor, nil
 }
 
 func (n *Node) lookupFile(name string) (NodeRef, string, error) {

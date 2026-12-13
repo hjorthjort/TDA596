@@ -17,7 +17,9 @@ func (n *Node) stabilize() {
 
 	if pred.HasPredecessor && pred.Predecessor.valid() && between(pred.Predecessor.id(), n.selfID(), succ.id(), false) {
 		succ = pred.Predecessor
+		n.mu.Lock()
 		n.Successors[0] = succ
+		n.mu.Unlock()
 		n.repairSuccessorList()
 	}
 
@@ -28,7 +30,9 @@ func (n *Node) stabilize() {
 }
 
 func (n *Node) repairSuccessorList() {
+	n.mu.RLock()
 	old := append([]NodeRef(nil), n.Successors...)
+	n.mu.RUnlock()
 	alive := make([]NodeRef, 0, n.SuccessorN)
 
 	// Check which successors are alive by contacting them and retrieving their state. If a successor is alive, add it to the alive list along with its successors.
@@ -57,15 +61,25 @@ func (n *Node) fixFinger() {
 	id := jump(n.selfID(), i)
 	succ, err := n.find(id, n.SelfRef)
 	if err == nil && !between(succ.id(), n.selfID(), id, false) {
+		n.mu.Lock()
 		n.FingerTable[i] = succ
+		n.mu.Unlock()
 	}
 }
 
 // checkPredecessor checks if the predecessor is alive by sending a Ping RPC. If the predecessor does not respond, it is set to nil.
 func (n *Node) checkPredecessor() {
 	var pong Empty
-	if n.Predecessor != nil && n.Predecessor.valid() && rpcCall(n.Predecessor.Address, "Ping", Empty{}, &pong) != nil {
-		n.Predecessor = nil
+	n.mu.RLock()
+	pred := n.Predecessor
+	n.mu.RUnlock()
+	if pred != nil && pred.valid() && rpcCall(pred.Address, "Ping", Empty{}, &pong) != nil {
+		n.mu.Lock()
+		if n.Predecessor == pred {
+			n.Predecessor = nil
+			n.revision++
+		}
+		n.mu.Unlock()
 	}
 }
 

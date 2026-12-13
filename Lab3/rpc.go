@@ -17,8 +17,12 @@ type RPCService struct{ N *Node }
 const DIAL_TIMEOUT = 1500 * time.Millisecond
 const CALL_TIMEOUT = 2500 * time.Millisecond
 
-// GetReply is the reply type for the GetFile RPC method.
 func (s *RPCService) Ping(_ Empty, out *Empty) error {
+	s.N.mu.RLock()
+	defer s.N.mu.RUnlock()
+	if len(s.N.Successors) == 0 {
+		return errors.New("node is joining")
+	}
 	*out = Empty{}
 	return nil
 }
@@ -29,12 +33,15 @@ func (s *RPCService) FindStep(a StepArgs, out *StepReply) error {
 	if !ok || id.Sign() < 0 || id.Cmp(hashMod) >= 0 {
 		return errors.New("invalid identifier")
 	}
+	s.N.mu.RLock()
+	defer s.N.mu.RUnlock()
 	found, node, err := s.N.find_successor(id)
 	if err != nil {
 		return err
 	}
 	out.Found = found
 	out.Node = node
+	out.Successor = s.N.successorLocked()
 	return nil
 }
 
@@ -55,9 +62,15 @@ func (s *RPCService) Notify(a NotifyArgs, _ *Empty) error {
 	n := s.N
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	if a.JoinRevision != 0 && a.JoinRevision != n.revision {
+		return errors.New("successor changed during join")
+	}
 	if n.Predecessor == nil || between(a.Candidate.id(), n.Predecessor.id(), n.selfID(), false) {
 		candidate := a.Candidate
 		n.Predecessor = &candidate
+		n.revision++
+	} else if a.JoinRevision != 0 && !same(*n.Predecessor, a.Candidate) {
+		return errors.New("successor no longer owns the joining range")
 	}
 	return nil
 }
@@ -68,6 +81,7 @@ func (s *RPCService) GetState(_ Empty, out *StateReply) error {
 	n.mu.RLock()
 	defer n.mu.RUnlock()
 	out.Self = n.SelfRef
+	out.Revision = n.revision
 	out.Successors = append([]NodeRef(nil), n.Successors...)
 	out.Fingers = append([]NodeRef(nil), n.FingerTable...)
 	if n.Predecessor != nil {
@@ -85,6 +99,9 @@ func (s *RPCService) GetSuccessors(_ Empty, out *SuccessorsReply) error {
 	n := s.N
 	n.mu.RLock()
 	defer n.mu.RUnlock()
+	if len(n.Successors) == 0 {
+		return errors.New("node is joining")
+	}
 	out.Successors = append([]NodeRef(nil), n.Successors...)
 	return nil
 }
@@ -110,10 +127,14 @@ func (s *RPCService) PutFile(a PutArgs, _ *Empty) error {
 
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	if a.Owner.valid() && n.ownsFileLocked(a.Name) != same(a.Owner, n.SelfRef) {
+		return errors.New("file owner changed during store")
+	}
 	if err := n.disk.Rename(tmpName, a.Name); err != nil {
 		return err
 	}
 	n.Files[a.Name] = struct{}{}
+	n.revision++
 	return nil
 }
 

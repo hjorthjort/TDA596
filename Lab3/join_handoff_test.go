@@ -1,0 +1,80 @@
+package main
+
+import (
+	"math/big"
+	"os"
+	"testing"
+)
+
+func startHandoffTestNode(t *testing.T, idFilename string) *Node {
+	t.Helper()
+	n := newFingerTestNode(t, hashString(idFilename))
+	if err := n.openStorage(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { n.disk.Close() })
+	return n
+}
+
+func TestLookupWithDepartedFinger(t *testing.T) {
+	// Node 30 left. The successor chain has recovered, but 10 still has a finger to 30.
+	a := newFingerTestNode(t, big.NewInt(10))
+	b := newFingerTestNode(t, big.NewInt(20))
+	c := newFingerTestNode(t, big.NewInt(40))
+	a.setSuccessors([]NodeRef{b.SelfRef})
+	b.setSuccessors([]NodeRef{c.SelfRef})
+	c.setSuccessors([]NodeRef{a.SelfRef})
+	a.FingerTable[5] = makeRef("127.0.0.1:0", big.NewInt(30))
+
+	owner, err := a.find(big.NewInt(35), a.SelfRef)
+	if err != nil || owner != c.SelfRef {
+		t.Fatalf("find(35) = %v, %v; want %v", owner, err, c.SelfRef)
+	}
+}
+
+func TestJoinCopiesOwnedFiles(t *testing.T) {
+	old := startHandoffTestNode(t, "golf.txt")
+	old.create()
+	// The range (golf, echo] wraps around zero. Foxtrot is on the high side.
+	moved := []string{"foxtrot.txt", "echo.txt"}
+	for _, name := range append(moved, "golf.txt") {
+		if err := (&RPCService{N: old}).PutFile(PutArgs{Name: name, Contents: "bytes of " + name}, &Empty{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	joining := startHandoffTestNode(t, "echo.txt")
+	if err := joining.join(old.SelfRef); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := joining.disk.Stat("golf.txt"); !os.IsNotExist(err) {
+		t.Errorf("expected golf.txt outside joining range, stat returned %v", err)
+	}
+	joining.stabilize()
+	old.stabilize()
+	for _, name := range moved {
+		owner, contents, err := old.lookupFile(name)
+		if err != nil || !same(owner, joining.SelfRef) || contents != "bytes of "+name {
+			t.Errorf("Lookup(%q) = %v, %q, %v; want joining node with original bytes", name, owner, contents, err)
+		}
+		if data, err := old.disk.ReadFile(name); err != nil || string(data) != contents {
+			t.Errorf("old owner's copy of %q = %q, %v", name, data, err)
+		}
+	}
+}
+
+func TestRejectStaleTransfers(t *testing.T) {
+	owner := openTestStore(t, t.TempDir())
+	owner.N.create()
+	var before StateReply
+	if err := owner.GetState(Empty{}, &before); err != nil {
+		t.Fatal(err)
+	}
+	const name = "new.txt"
+	if err := owner.PutFile(PutArgs{Name: name, Contents: "new"}, &Empty{}); err != nil {
+		t.Fatal(err)
+	}
+	candidate := makeRef("localhost:4171", hashString(name))
+	if err := owner.Notify(NotifyArgs{Candidate: candidate, JoinRevision: before.Revision}, &Empty{}); err == nil {
+		t.Fatal("join accepted a stale file list")
+	}
+}

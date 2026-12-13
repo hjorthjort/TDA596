@@ -39,6 +39,7 @@ func (n *Node) closest_preceding_node(id *big.Int) NodeRef {
 // Find the successor of id
 func (n *Node) find(id *big.Int, start NodeRef) (NodeRef, error) {
 	found, nextNode := false, start
+	var fallback NodeRef
 
 	//found, finger, _ = n.find_successor(id)
 
@@ -47,6 +48,12 @@ func (n *Node) find(id *big.Int, start NodeRef) (NodeRef, error) {
 		var err error
 		var stepReply StepReply
 		if err = rpcCall(nextNode.Address, "FindStep", StepArgs{ID: id.Text(16)}, &stepReply); err != nil {
+			// A stale finger can point to a departed node. Try the previous peer's successor.
+			if fallback.valid() && !same(fallback, nextNode) {
+				nextNode = fallback
+				i++
+				continue
+			}
 			// Timeouted or call crashed, try the next best finger in the finger table
 			//index := slices.Index(n.FingerTable, finger) - 1
 			//if index > 0 {
@@ -65,6 +72,7 @@ func (n *Node) find(id *big.Int, start NodeRef) (NodeRef, error) {
 			return NodeRef{}, errors.New("could not found the key")
 		}
 		found, nextNode = stepReply.Found, stepReply.Node
+		fallback = stepReply.Successor
 		i++
 	}
 
@@ -94,7 +102,12 @@ func (n *Node) join(bootstrap NodeRef) error {
 		}
 		fingers[i] = owner
 	}
+	pred, err := n.takeOwnership(fingers[1])
+	if err != nil {
+		return err
+	}
 	n.mu.Lock()
+	n.Predecessor = &pred
 	n.Successors = []NodeRef{fingers[1]}
 	n.FingerTable = fingers
 	n.mu.Unlock()
