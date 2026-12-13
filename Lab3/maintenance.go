@@ -56,7 +56,7 @@ func (n *Node) fixFinger() {
 	i := n.fingerNext
 	id := jump(n.selfID(), i)
 	succ, err := n.find(id, n.SelfRef)
-	if err == nil {
+	if err == nil && !between(succ.id(), n.selfID(), id, false) {
 		n.FingerTable[i] = succ
 	}
 }
