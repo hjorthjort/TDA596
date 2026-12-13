@@ -52,7 +52,11 @@ An arrow from A to B means A lists B as a routing target. The initial view shows
 
 The page refreshes three seconds after each scan while visible. Pause auto-refresh to inspect a snapshot, or refresh manually to see how the ring changes after a join or departure.
 
-The **Stored files** table lists each filename once and shows the addresses of all responding nodes that report storing it, including copies on multiple peers. Select an address to inspect that node. Changing the port range also changes which peers contribute to the table.
+The **Stored files** table groups each file’s copies by **Primary** and **Replicas**. Select an address to inspect the node. A holder is primary when the filename’s SHA-1 key falls in its reported range `(predecessor, self]`. A single-node ring owns every key.
+
+Select a **filename** to mark its SHA-1 key with an orange diamond on the ring. The orange arc runs clockwise to the first responding node at or after the key, wrapping past zero when needed. The viewer compares that node with the listed primary. An exact match places the diamond around the node itself. During a partial scan or a split, the dashed arc shows the next visible node and the placement stays unconfirmed. Select **Clear key** to remove the overlay.
+
+The table includes only holders that responded in the selected port range. **Not observed** means no visible holder claimed the key. **Unknown role** lists holders whose ownership range is unavailable. **Conflicting primaries** flags overlapping claims, which can occur during stabilization or a split.
 
 ### Reading ring diagnostics
 
@@ -61,6 +65,30 @@ The viewer follows each responding node’s **first successor**. A **split netwo
 A node is marked **Orphan** when its successor chain enters a ring that bypasses it, ends at a peer with no first successor, or points only to itself while other peers are present. A lone responding peer that points to itself forms a valid single-node ring. **Unresolved** means the chain reaches a peer whose address and ID were not observed together in this scan. This can happen when the port range covers only part of the ring.
 
 Select a port to see the reason for its status. The next scan recomputes membership, so you can watch transient orphans rejoin during stabilization.
+
+## Test file placement and node failures
+
+Start `./run-ring.sh 5` and wait for the ring to stabilize. Run either script from another terminal in `Lab3`. Both use an existing peer at `127.0.0.1:4170`. Set `FIRST_PORT` to use a different local peer.
+
+```sh
+./push-files.sh 20
+```
+
+This generates 20 text files with random names and contents, stores them through `StoreFile`, then looks up each file and checks its contents. It prints each verified filename and owner and exits with an error if any check fails. The default is 10 files. The temporary source files are cleaned up after the run. The network copies appear under **Stored files** in the viewer.
+
+```sh
+./churn.sh 5
+```
+
+In the viewer, set **Port range** to `4170-4184` to include the five extra ports. Every five seconds the script randomly starts a peer on an available slot or abruptly kills one of its own peers with `SIGKILL`. Each new peer gets a random 160-bit ID and empty storage, even when it reuses a port. Press Ctrl-C to stop the extra peers and remove their temporary data.
+
+The first extra port defaults to `FIRST_PORT + 10`. Choose an unused range with `CHURN_PORT`, change the interval with `CHURN_DELAY`, and pass a second argument to limit the number of changes. For example, this runs 12 changes across three slots on ports 4200–4202.
+
+```sh
+CHURN_PORT=4200 CHURN_DELAY=2 ./churn.sh 3 12
+```
+
+If the ring rejects a join, the script waits two seconds and retries up to twice. After three rejected attempts, a fixed-length run exits with an error and a continuous run moves on to the next random change.
 
 ## Commands
 

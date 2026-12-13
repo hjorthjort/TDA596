@@ -1,10 +1,43 @@
 package main
 
 import (
+	"crypto/sha1"
+	"fmt"
 	"reflect"
 	"slices"
 	"testing"
 )
+
+func TestFileRoles(t *testing.T) {
+	// Each key falls exactly on one peer's ID and is the other peer's
+	// excluded lower bound. One of these two ranges wraps around zero.
+	a := nodeRef{"host:4170", fmt.Sprintf("%x", sha1.Sum([]byte("a.txt")))}
+	b := nodeRef{"host:4171", fmt.Sprintf("%x", sha1.Sum([]byte("b.txt")))}
+	files := []string{"a.txt", "b.txt"}
+	for _, tt := range []struct {
+		name string
+		node nodeState
+		want map[string]string
+	}{
+		{"first holder", nodeState{Self: a, Predecessor: &b, Files: files},
+			map[string]string{"a.txt": "primary", "b.txt": "replica"}},
+		{"second holder", nodeState{Self: b, Predecessor: &a, Files: files},
+			map[string]string{"a.txt": "replica", "b.txt": "primary"}},
+		{"new singleton", nodeState{Self: a, Successors: []nodeRef{a}, Files: files},
+			map[string]string{"a.txt": "primary", "b.txt": "primary"}},
+		{"missing predecessor", nodeState{Self: a, Successors: []nodeRef{b}, Files: files}, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			keys := classifyFiles([]*nodeState{&tt.node})
+			if keys["a.txt"] != a.ID || keys["b.txt"] != b.ID {
+				t.Errorf("file keys = %v, want hashes of both names", keys)
+			}
+			if got := tt.node.FileRoles; !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("file roles = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
 
 func TestDiagnose(t *testing.T) {
 	a := nodeRef{"host:4170", "01"}

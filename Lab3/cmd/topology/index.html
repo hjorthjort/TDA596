@@ -44,6 +44,14 @@
           <label><input type="checkbox" value="backup"> Backup successor</label>
           <label><input type="checkbox" value="finger"> Finger</label>
         </fieldset>
+        <div id="key-info" tabindex="-1" hidden>
+          <div class="key-heading">
+            <strong id="key-name"></strong>
+            <button type="button" class="back" id="clear-key">Clear key</button>
+          </div>
+          <div class="key-hash">SHA-1 <code id="key-hash"></code></div>
+          <div id="key-comparison" role="status"></div>
+        </div>
         <div class="canvas">
           <svg id="graph" aria-label="Chord routing graph"></svg>
           <div class="empty" id="empty">Scanning for nodes…</div>
@@ -68,7 +76,14 @@
       </div>
       <p class="placeholder" id="files-empty">Waiting for the first scan.</p>
       <table id="file-inventory" aria-labelledby="files-title" hidden>
-        <thead><tr><th scope="col">File</th><th scope="col">Stored on</th></tr></thead>
+        <thead>
+          <tr>
+            <th scope="col">File <span class="key-hint">· Select to show key</span></th>
+            <th scope="col">Primary</th>
+            <th scope="col">Replicas</th>
+            <th scope="col" id="unknown-role" hidden>Unknown role</th>
+          </tr>
+        </thead>
         <tbody id="file-rows"></tbody>
       </table>
     </section>

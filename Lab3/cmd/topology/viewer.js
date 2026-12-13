@@ -7,6 +7,9 @@
   const inspector = byID("details");
   const observed = new Map();
   const known = new Map();
+  const holders = new Map();
+  let fileKeys = {};
+  let selectedFile = null;
   let selected = null;
   let nodes = [];
   let ringCount = 0;
@@ -50,7 +53,49 @@
 
   function drawGraph() {
     const kinds = new Set(Array.from(layers.querySelectorAll("input:checked"), input => input.value));
-    renderGraph(byID("graph"), nodes, kinds, selected, select, ringCount);
+    const trace = drawKeyInfo();
+    renderGraph(byID("graph"), nodes, kinds, selected, select, ringCount, trace);
+  }
+
+  function drawKeyInfo() {
+    byID("key-info").hidden = selectedFile === null;
+    if (selectedFile === null) return null;
+
+    const hash = fileKeys[selectedFile];
+    const trace = clockwiseFrom(hash, observed.values());
+    const { primary } = holders.get(selectedFile);
+    const addresses = refs => refs.map(ref => ref.address).join(", ");
+    const uncertain = ringCount !== 1 || nodes.some(n => n.diagnosis.kind !== "ring");
+    const comparison = byID("key-comparison");
+    const nextLabel = trace.distance === 0n ? "Exact ID match" : "Next clockwise";
+    byID("key-name").textContent = selectedFile;
+    byID("key-hash").textContent = hash;
+    comparison.replaceChildren(
+      element("span", "", `${nextLabel} in scan · ${addresses(trace.next) || "Not observed"}`),
+      element("span", "", `Primary · ${addresses(primary) || "Not observed"}`),
+    );
+    if (trace.next.length > 1) {
+      comparison.append(element("strong", "file-conflict", "Multiple nodes share the next ID"));
+    } else if (uncertain) {
+      comparison.append(element("strong", "file-conflict", "Partial or split ring · placement unconfirmed"));
+    } else if (trace.next.length && primary.length === 1) {
+      const matches = refKey(trace.next[0]) === refKey(primary[0]);
+      comparison.append(element("strong", matches ? "match" : "file-conflict", matches ? "Matches primary" : "Primary differs"));
+    }
+    return { ...trace, uncertain };
+  }
+
+  function selectFile(name) {
+    selectedFile = name;
+    for (const button of byID("file-rows").querySelectorAll(".filename button")) {
+      button.setAttribute("aria-pressed", String(button.textContent === name));
+    }
+    drawGraph();
+    if (name !== null) {
+      const info = byID("key-info");
+      info.focus({ preventScroll: true });
+      info.scrollIntoView({ block: "start" });
+    }
   }
 
   function drawRingStatus() {
@@ -118,31 +163,56 @@
     return row;
   }
 
+  function fileLocations(refs, emptyText = "—") {
+    const cell = document.createElement("td");
+    if (!refs.length) {
+      cell.append(element("span", "subtle", emptyText));
+      return cell;
+    }
+    const links = element("div", "file-locations", "");
+    for (const ref of refs) {
+      const link = element("a", "", ref.address);
+      link.href = "#details-title";
+      link.title = `Inspect ${ref.address}, ID ${ref.id}`;
+      link.addEventListener("click", () => select(refKey(ref)));
+      links.append(link);
+    }
+    cell.append(links);
+    return cell;
+  }
+
   function drawFiles() {
-    const holders = new Map();
+    holders.clear();
+    let hasUnknown = false;
     for (const node of observed.values()) {
       for (const name of new Set(node.files)) {
-        if (!holders.has(name)) holders.set(name, []);
-        holders.get(name).push(node.self);
+        if (!holders.has(name)) holders.set(name, {primary: [], replica: [], unknown: []});
+        const role = node.fileRoles?.[name] ?? "unknown";
+        holders.get(name)[role].push(node.self);
+        if (role === "unknown") hasUnknown = true;
       }
     }
 
+    if (!holders.has(selectedFile)) selectedFile = null;
+    byID("unknown-role").hidden = !hasUnknown;
     const rows = document.createDocumentFragment();
     for (const name of [...holders.keys()].sort()) {
       const row = document.createElement("tr");
-      const filename = element("th", "filename", name);
+      const filename = element("th", "filename", "");
       filename.scope = "row";
-      const locations = document.createElement("td");
-      const links = element("div", "file-locations", "");
-      for (const ref of holders.get(name)) {
-        const link = element("a", "", ref.address);
-        link.href = "#details-title";
-        link.title = `Inspect ${ref.address}, ID ${ref.id}`;
-        link.addEventListener("click", () => select(refKey(ref)));
-        links.append(link);
+      const button = element("button", "", name);
+      button.type = "button";
+      button.title = "Show SHA-1 key on the ring";
+      button.setAttribute("aria-pressed", String(name === selectedFile));
+      button.addEventListener("click", () => selectFile(name));
+      filename.append(button);
+      const { primary, replica, unknown } = holders.get(name);
+      const primaryCell = fileLocations(primary, "Not observed");
+      if (primary.length > 1) {
+        primaryCell.prepend(element("span", "file-conflict", "Conflicting primaries"));
       }
-      locations.append(links);
-      row.append(filename, locations);
+      row.append(filename, primaryCell, fileLocations(replica));
+      if (hasUnknown) row.append(fileLocations(unknown));
       rows.append(row);
     }
     byID("file-rows").replaceChildren(rows);
@@ -213,6 +283,7 @@
     if (data === lastData && scan.ringCount === ringCount) return;
     lastData = data;
     nodes = scan.nodes;
+    fileKeys = scan.fileKeys;
     ringCount = scan.ringCount;
     observed.clear();
     known.clear();
@@ -294,6 +365,7 @@
   });
   portsInput.addEventListener("input", () => showPortsError(false));
   layers.addEventListener("change", drawGraph);
+  byID("clear-key").addEventListener("click", () => selectFile(null));
   byID("clear").addEventListener("click", () => select(null));
   refresh.addEventListener("click", scan);
   auto.addEventListener("change", schedule);

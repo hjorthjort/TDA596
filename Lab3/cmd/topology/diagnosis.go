@@ -2,8 +2,64 @@ package main
 
 import (
 	"cmp"
+	"crypto/sha1"
+	"fmt"
+	"math/big"
 	"slices"
 )
+
+// Hash each filename once per scan, including copies with unknown ownership.
+func classifyFiles(nodes []*nodeState) map[string]string {
+	keys := make(map[string]string)
+	for _, node := range nodes {
+		for _, name := range node.Files {
+			if _, exists := keys[name]; !exists {
+				keys[name] = fmt.Sprintf("%x", sha1.Sum([]byte(name)))
+			}
+		}
+		node.FileRoles = fileRoles(node, keys)
+	}
+	return keys
+}
+
+// Mirror Node.ownsFileLocked using the holder's own snapshot. A partial scan
+// can omit the primary, so the first visible copy need not own the key.
+func fileRoles(node *nodeState, keys map[string]string) map[string]string {
+	if len(node.Files) == 0 {
+		return nil
+	}
+	pred := node.Predecessor
+	if pred == nil {
+		if len(node.Successors) == 0 || node.Successors[0] != node.Self {
+			return nil // No ownership interval until the predecessor is known.
+		}
+		pred = &node.Self // A new single-node ring owns the whole keyspace.
+	}
+	start, startOK := new(big.Int).SetString(pred.ID, 16)
+	end, endOK := new(big.Int).SetString(node.Self.ID, 16)
+	if !startOK || !endOK || start.Sign() < 0 || end.Sign() < 0 || start.BitLen() > 160 || end.BitLen() > 160 {
+		return nil
+	}
+
+	// Fixed-width hex strings sort in the same order as the 160-bit integers.
+	startID, endID := fmt.Sprintf("%040x", start), fmt.Sprintf("%040x", end)
+	roles := make(map[string]string, len(node.Files))
+	for _, name := range node.Files {
+		key := keys[name]
+		// Chord assigns (predecessor, self] to this node, including wraparound.
+		afterStart, throughEnd := key > startID, key <= endID
+		owns := afterStart && throughEnd
+		if startID >= endID {
+			owns = afterStart || throughEnd
+		}
+		if owns {
+			roles[name] = "primary"
+		} else {
+			roles[name] = "replica"
+		}
+	}
+	return roles
+}
 
 type diagnosis struct {
 	Kind   string   `json:"kind"`

@@ -17,21 +17,23 @@ type nodeRef struct {
 }
 
 type nodeState struct {
-	Self        nodeRef   `json:"self"`
-	Predecessor *nodeRef  `json:"predecessor"`
-	Successors  []nodeRef `json:"successors"`
-	Fingers     []nodeRef `json:"fingers"`
-	Files       []string  `json:"files"`
-	Diagnosis   diagnosis `json:"diagnosis"`
+	Self        nodeRef           `json:"self"`
+	Predecessor *nodeRef          `json:"predecessor"`
+	Successors  []nodeRef         `json:"successors"`
+	Fingers     []nodeRef         `json:"fingers"`
+	Files       []string          `json:"files"`
+	FileRoles   map[string]string `json:"fileRoles,omitempty"`
+	Diagnosis   diagnosis         `json:"diagnosis"`
 }
 
 type snapshot struct {
-	Host      string       `json:"host"`
-	FirstPort int          `json:"firstPort"`
-	LastPort  int          `json:"lastPort"`
-	ScannedAt time.Time    `json:"scannedAt"`
-	Nodes     []*nodeState `json:"nodes"`
-	RingCount int          `json:"ringCount"`
+	Host      string            `json:"host"`
+	FirstPort int               `json:"firstPort"`
+	LastPort  int               `json:"lastPort"`
+	ScannedAt time.Time         `json:"scannedAt"`
+	Nodes     []*nodeState      `json:"nodes"`
+	RingCount int               `json:"ringCount"`
+	FileKeys  map[string]string `json:"fileKeys"`
 }
 
 func probe(ctx context.Context, address string) *nodeState {
@@ -86,5 +88,8 @@ sendPorts:
 			nodes = append(nodes, state)
 		}
 	}
-	return snapshot{Host: host, FirstPort: firstPort, LastPort: lastPort, ScannedAt: time.Now().UTC(), Nodes: nodes, RingCount: diagnose(nodes)}
+	return snapshot{
+		Host: host, FirstPort: firstPort, LastPort: lastPort, ScannedAt: time.Now().UTC(),
+		Nodes: nodes, RingCount: diagnose(nodes), FileKeys: classifyFiles(nodes),
+	}
 }

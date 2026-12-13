@@ -2,6 +2,38 @@ function refKey(ref) {
   return JSON.stringify([ref.address, ref.id]);
 }
 
+const ringSize = 1n << 160n;
+
+function hasID(ref) {
+  return ref?.address && /^[0-9a-f]{1,40}$/i.test(ref.id);
+}
+
+function ringPoint(id, radius) {
+  // Measure the upper half back from zero to preserve both sides of the wrap.
+  const right = id < ringSize / 2n;
+  const turns = Number(right ? id : id - ringSize) / Number(ringSize);
+  const phase = turns * 2 * Math.PI;
+  return { right, angle: phase - Math.PI / 2, x: radius * Math.sin(phase), y: -radius * Math.cos(phase) };
+}
+
+// Compare all responding IDs independently of routing pointers and file holders.
+// Distance zero means the key lands exactly on a node, which owns that key.
+function clockwiseFrom(hash, nodes) {
+  const id = BigInt("0x" + hash);
+  const next = [];
+  let distance = ringSize;
+  for (const { self } of nodes) {
+    if (!hasID(self)) continue;
+    const gap = (BigInt("0x" + self.id) - id + ringSize) % ringSize;
+    if (gap < distance) {
+      distance = gap;
+      next.length = 0;
+    }
+    if (gap === distance) next.push(self);
+  }
+  return { id, next, distance };
+}
+
 function graphBadge(diagnosis, ringCount) {
   if (!diagnosis) return null;
   switch (diagnosis.kind) {
@@ -23,7 +55,7 @@ function graphBadge(diagnosis, ringCount) {
   return null;
 }
 
-function renderGraph(svg, nodes, enabledKinds, selectedKey, onSelect, ringCount) {
+function renderGraph(svg, nodes, enabledKinds, selectedKey, onSelect, ringCount, trace) {
   const focusedKey = svg.ownerDocument.activeElement?.dataset.key;
   svg.replaceChildren();
   svg.style.minWidth = "";
@@ -44,8 +76,6 @@ function renderGraph(svg, nodes, enabledKinds, selectedKey, onSelect, ringCount)
     predecessor: { color: "var(--predecessor, #3871aa)", label: "Predecessor" },
     finger:      { color: "var(--finger, #8659a0)",      label: "Finger", dash: "2 4" },
   };
-  // GetState sends hexadecimal IDs. Only peers with a Chord ID have a ring position.
-  const hasID = ref => ref?.address && /^[0-9a-f]{1,40}$/i.test(ref.id);
   nodes = nodes.filter(node => hasID(node.self));
   const observed = new Map(nodes.map(node => [refKey(node.self), node]));
   const refs = new Map(nodes.map(node => [refKey(node.self), node.self]));
@@ -70,27 +100,21 @@ function renderGraph(svg, nodes, enabledKinds, selectedKey, onSelect, ringCount)
     (node.fingers || []).forEach((ref, i) => { if (i > 0) link("finger", ref); });
   }
 
-  const ringSize = 1n << 160n;
   const radius = Math.max(128, refs.size * 12);
   const labelRadius = radius + 16;
   const positions = new Map();
   let maxLabelWidth = 45;
   for (const [key, ref] of refs) {
     const id = BigInt("0x" + ref.id);
-    // Measure the upper half back from zero before converting to display coordinates.
-    // This also keeps the two sides of the wrap distinct for IDs near 2^160.
-    const right = id < ringSize / 2n;
-    const turns = Number(right ? id : id - ringSize) / Number(ringSize);
-    const phase = turns * 2 * Math.PI;
+    const point = ringPoint(id, radius);
     const port = ref.address.split(":").pop();
     const badge = graphBadge(observed.get(key)?.diagnosis, ringCount);
     const label = badge ? `${port} · ${badge.text}` : port;
     const labelWidth = Math.max(45, Math.ceil(label.length * 7.3) + 10);
     maxLabelWidth = Math.max(maxLabelWidth, labelWidth);
     positions.set(key, {
-      key, ref, id, right, badge, label, labelWidth, angle: phase - Math.PI / 2,
-      x: radius * Math.sin(phase), y: -radius * Math.cos(phase),
-      labelY: -labelRadius * Math.cos(phase),
+      key, ref, id, ...point, badge, label, labelWidth,
+      labelY: point.y * labelRadius / radius,
     });
   }
   // Port labels may move to avoid each other. Their dots and routing edges stay on the ring.
@@ -177,13 +201,38 @@ function renderGraph(svg, nodes, enabledKinds, selectedKey, onSelect, ringCount)
       });
     }
   }
+  if (trace && trace.next.length) {
+    const key = ringPoint(trace.id, radius);
+    const sweep = Number(trace.distance) / Number(ringSize) * 2 * Math.PI;
+    const showArrow = sweep * radius > 30;
+    if (trace.distance > 0n) {
+      // Stop short of the target dot so the arrowhead stays visible.
+      const arc = showArrow ? sweep - 12 / radius : sweep;
+      const end = key.angle + arc;
+      const x = radius * Math.cos(end);
+      const y = radius * Math.sin(end);
+      draw(svg, "path", {
+        class: "key-arc", d: `M${key.x} ${key.y} A${radius} ${radius} 0 ${arc > Math.PI ? 1 : 0} 1 ${x} ${y}`,
+        "stroke-dasharray": trace.uncertain ? "6 4" : "none",
+      });
+      if (showArrow) {
+        draw(svg, "path", {
+          class: "key-arrow", d: "M3 0 L-7 -5 L-7 5 Z",
+          transform: `translate(${x} ${y}) rotate(${end * 180 / Math.PI + 90})`,
+        });
+      }
+    }
+    const target = positions.get(refKey(trace.next[0]));
+    draw(svg, "circle", { class: "key-target", cx: target.x, cy: target.y, r: 10 });
+  }
   // Keep keyboard traversal in clockwise ID order, including IDs sharing a pixel.
   const ordered = [...positions.values()].sort((a, b) =>
     a.id < b.id ? -1 : a.id > b.id ? 1 : a.ref.address.localeCompare(b.ref.address));
   for (const { key, ref, x, y, labelX, labelY, right, badge, label, labelWidth } of ordered) {
     const selected = key === selectedKey;
     const live = observed.has(key);
-    const accent = badge?.color ?? (live ? "#4c7c6f" : "#9c8760");
+    const isNext = trace?.next.some(next => refKey(next) === key);
+    const accent = isNext ? "var(--file-key)" : badge?.color ?? (live ? "#4c7c6f" : "#9c8760");
     const title = `${ref.address} · ${ref.id} · ${badge?.text ?? (live ? "Responded" : "Referenced only")}`;
     const group = draw(svg, "g", {
       transform: `translate(${x} ${y})`, "data-key": key, role: "button", tabindex: 0,
@@ -198,7 +247,7 @@ function renderGraph(svg, nodes, enabledKinds, selectedKey, onSelect, ringCount)
     const left = labelX - x - (right ? 0 : labelWidth);
     draw(group, "rect", {
       x: left, y: labelY - y - 10, width: labelWidth, height: 20, rx: 5,
-      fill: selected ? accent : badge ? "#fff" : live ? "#edf5f0" : "#fcfaf4",
+      fill: selected ? accent : isNext ? "#fff0de" : badge ? "#fff" : live ? "#edf5f0" : "#fcfaf4",
       stroke: accent, "stroke-dasharray": live ? "none" : "4 3",
     });
     draw(group, "text", {
@@ -213,5 +262,15 @@ function renderGraph(svg, nodes, enabledKinds, selectedKey, onSelect, ringCount)
       }
     });
     if (key === focusedKey) group.focus({ preventScroll: true });
+  }
+  if (trace) {
+    const key = ringPoint(trace.id, radius);
+    // Keep an overlapping node visible and clickable through the diamond.
+    const overlaps = ordered.some(p => Math.hypot(p.x - key.x, p.y - key.y) < 14);
+    draw(svg, "path", {
+      class: "file-key-marker", transform: `translate(${key.x} ${key.y})`,
+      d: overlaps ? "M0 -14 L14 0 L0 14 L-14 0 Z" : "M0 -7 L7 0 L0 7 L-7 0 Z",
+      fill: overlaps ? "none" : "var(--file-key)", stroke: overlaps ? "var(--file-key)" : "white",
+    });
   }
 }
