@@ -3,7 +3,8 @@ set -e
 
 usage() {
     echo "Usage: $0 SIZE"
-    echo "  FIRST_PORT=4170   First of SIZE consecutive loopback ports for the peers"
+    echo "  Pass 0 for SIZE to start only the viewer (scans up to 11 ports)."
+    echo "  FIRST_PORT=4170   First loopback port to scan or start peers on"
     echo "  WEB_PORT=8080     Viewer port (0 selects an available port)"
     echo "  JOIN_DELAY=4      Seconds between joins (0 starts peers back to back)"
 }
@@ -17,13 +18,18 @@ size=${1:-}
 first=${FIRST_PORT:-4170}
 web=${WEB_PORT:-8080}
 delay=${JOIN_DELAY:-4}
-if [[ $# != 1 || ! $size =~ ^[1-9][0-9]{0,4}$ || ! $first =~ ^[1-9][0-9]{0,4}$ ||
+if [[ $# != 1 || ! $size =~ ^(0|[1-9][0-9]{0,4})$ || ! $first =~ ^[1-9][0-9]{0,4}$ ||
       ! $web =~ ^(0|[1-9][0-9]{0,4})$ || ! $delay =~ ^(0|[1-9][0-9]{0,4})$ ]]; then
     usage >&2
     exit 2
 fi
-last=$(( first + size - 1 ))
-if (( last > 65535 || web > 65535 || (first <= web && web <= last) )); then
+if (( size == 0 )); then
+    # Match the standalone viewer's 4170–4180 window at the chosen starting port.
+    last=$(( first + 10 > 65535 ? 65535 : first + 10 ))
+else
+    last=$(( first + size - 1 ))
+fi
+if (( first > 65535 || last > 65535 || web > 65535 || (first <= web && web <= last) )); then
     echo "Choose peer and viewer ports within 1–65535 with no overlap, or set WEB_PORT=0." >&2
     exit 2
 fi
@@ -46,12 +52,16 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
 
-go build -o "$run_dir/" . ./cmd/topology
+if (( size == 0 )); then
+    go build -o "$run_dir/" ./cmd/topology
+    exec 3</dev/null
+else
+    go build -o "$run_dir/" . ./cmd/topology
+    # A peer's interactive CLI exits on EOF. Keep the FIFO open for the entire run.
+    mkfifo "$run_dir/stdin"
+    exec 3<>"$run_dir/stdin"
+fi
 cd -- "$run_dir"
-
-# A peer's interactive CLI exits on EOF. Keep the FIFO open for the entire run.
-mkfifo stdin
-exec 3<>stdin
 
 check_children() {
     local i
@@ -85,15 +95,19 @@ start() {
 }
 
 start viewer "Open http" ./topology -ports "$first-$last" -web-port "$web"
-echo "Press Ctrl-C to stop the viewer and all peers."
-start "peer-$first" "Created new" ./chord -a 127.0.0.1 -p "$first"
-for ((port=first+1; port<=last; port++)); do
-    for ((elapsed=0; elapsed<delay; elapsed++)); do
-        check_children
-        sleep 1
+if (( size == 0 )); then
+    echo "Press Ctrl-C to stop the viewer."
+else
+    echo "Press Ctrl-C to stop the viewer and all peers."
+    start "peer-$first" "Created new" ./chord -a 127.0.0.1 -p "$first"
+    for ((port=first+1; port<=last; port++)); do
+        for ((elapsed=0; elapsed<delay; elapsed++)); do
+            check_children
+            sleep 1
+        done
+        start "peer-$port" "Joined ring" ./chord -a 127.0.0.1 -p "$port" -ja 127.0.0.1 -jp "$first"
     done
-    start "peer-$port" "Joined ring" ./chord -a 127.0.0.1 -p "$port" -ja 127.0.0.1 -jp "$first"
-done
+fi
 
 # Peers can now be killed independently to observe the remaining ring.
 wait "${pids[0]}" || { cat viewer.log >&2; exit 1; }

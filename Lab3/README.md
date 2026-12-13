@@ -36,7 +36,13 @@ The viewer starts first. The script creates one peer, then adds a peer every fou
 
 Peers use consecutive loopback ports starting at 4170, and the viewer uses port 8080. To choose another range and let the viewer pick an available port, run `FIRST_PORT=5000 WEB_PORT=0 ./run-ring.sh 5`.
 
-To inspect nodes you have already started, run the viewer by itself from `Lab3`.
+To start just the viewer from `Lab3`, use a ring size of zero. It initially scans ports 4170–4180. Set `FIRST_PORT` to move that window or edit **Port range** in the viewer.
+
+```sh
+./run-ring.sh 0
+```
+
+You can also run the viewer directly with an explicit range.
 
 ```sh
 go run ./cmd/topology -ports 4170-4180
