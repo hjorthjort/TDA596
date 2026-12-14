@@ -1,13 +1,22 @@
 #!/usr/bin/env bash
 set -e
+
+# Strip the launcher-only flag before the shared --cloud option is parsed.
+manual=false
+args=()
+for arg in "$@"; do
+    if [[ $arg == --manual ]]; then manual=true; else args+=("$arg"); fi
+done
+set -- "${args[@]}"
 source "$(dirname -- "$0")/cloud.sh"
 
 usage() {
-    echo "Usage: $0 [--cloud] SIZE"
+    echo "Usage: $0 [--cloud [--manual]] SIZE"
     echo "  Pass 0 for SIZE to start only the viewer (scans up to 11 ports)."
+    echo "  --manual          Prepare cloud hosts and start each peer yourself with ./start.sh"
     echo "  FIRST_PORT=4170   First port to scan or start peers on"
     echo "  WEB_PORT=8080     Viewer port (0 selects an available port)"
-    echo "  JOIN_DELAY=4      Seconds between joins (0 starts peers back to back)"
+    echo "  JOIN_DELAY=4      Seconds between automatic joins (0 starts peers back to back)"
     cloud_help
 }
 
@@ -23,6 +32,10 @@ delay=${JOIN_DELAY:-4}
 if [[ $# != 1 || ! $size =~ ^(0|[1-9][0-9]{0,4})$ || ! $first =~ ^[1-9][0-9]{0,4}$ ||
       ! $web =~ ^(0|[1-9][0-9]{0,4})$ || ! $delay =~ ^(0|[1-9][0-9]{0,4})$ ]]; then
     usage >&2
+    exit 2
+fi
+if $manual && { ! $cloud || (( size == 0 )); }; then
+    echo "--manual requires --cloud and a positive ring size." >&2
     exit 2
 fi
 if (( size == 0 )); then
@@ -114,6 +127,11 @@ fi
 start viewer "Open http" ./topology "${viewer_args[@]}"
 if (( size == 0 )); then
     echo "Press Ctrl-C to stop the viewer."
+elif $manual; then
+    echo "Prepared $size cloud hosts. No Chord peers have started."
+    echo "Run ./start.sh in peer-$first to create the ring, then in each other pane when ready."
+    echo "Keep this launcher open. Ctrl-C here stops the viewer and all peers."
+    cloud_attach_command
 else
     echo "Press Ctrl-C to stop the viewer and all peers."
     if $cloud; then

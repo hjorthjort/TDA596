@@ -9,6 +9,7 @@ fi
 
 session=$1
 port=$2
+first=$port
 key=$3
 shift 3
 target="=$session:"
@@ -59,9 +60,17 @@ for peer in "$@"; do
     if [[ $peer == *,* ]]; then addresses+="  Private ${peer#*,}"; fi
     pane=${live[port]-}
     if [[ -z $pane ]]; then
-        # Keep the SSH terminal open after Screen exits. Expand SHELL on the host.
-        connect=("${ssh_args[@]}" -- "$host" \
-            "screen -d -r '$session-$port'; cd '$session/peer' && exec \"\${SHELL:-/bin/bash}\" -il")
+        # Manual deployments open at a shell before the first Screen exists.
+        connect=("${ssh_args[@]}" -- "$host" "
+            cd '$session/peer' || exit 1
+            if screen -ls '$session-$port' | grep -Fq '.$session-$port'; then
+                screen -d -r '$session-$port'
+            elif [ '$port' = '$first' ]; then
+                echo 'First peer. Run ./start.sh to start the ring or rejoin.'
+            else
+                echo 'Run ./start.sh to join once peer-$first is up.'
+            fi
+            exec \"\${SHELL:-/bin/bash}\" -il")
         if [[ -z $window ]]; then
             window="${target}=peers"
             commands+=("${create[@]}" -n peers -- "${connect[@]}" ';'
