@@ -55,7 +55,7 @@ function graphBadge(diagnosis, ringCount) {
   return null;
 }
 
-function renderGraph(svg, nodes, enabledKinds, selectedKey, onSelect, ringCount, trace) {
+function renderGraph(svg, nodes, enabledKinds, selectedKey, onSelect, ringCount, trace, addressLabel = ref => ref.address) {
   const focusedKey = svg.ownerDocument.activeElement?.dataset.key;
   svg.replaceChildren();
   svg.style.minWidth = "";
@@ -233,7 +233,7 @@ function renderGraph(svg, nodes, enabledKinds, selectedKey, onSelect, ringCount,
     const live = observed.has(key);
     const isNext = trace?.next.some(next => refKey(next) === key);
     const accent = isNext ? "var(--file-key)" : badge?.color ?? (live ? "#4c7c6f" : "#9c8760");
-    const title = `${ref.address} · ${ref.id} · ${badge?.text ?? (live ? "Responded" : "Referenced only")}`;
+    const title = `${addressLabel(ref)} · ${ref.id} · ${badge?.text ?? (live ? "Responded" : "Referenced only")}`;
     const group = draw(svg, "g", {
       transform: `translate(${x} ${y})`, "data-key": key, role: "button", tabindex: 0,
       "aria-label": title, "aria-pressed": selected, cursor: "pointer",

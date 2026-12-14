@@ -115,6 +115,8 @@ input[type=checkbox] { margin: 0; width: 15px; height: 15px; accent-color: var(-
 footer { justify-content: space-between; padding: .75rem 1.2rem; }
 #details { padding: 1.15rem; overflow-wrap: anywhere; }
 .address { font: 600 1.02rem/1.5 var(--mono); }
+.ip-pair { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: baseline; gap: .1rem .65rem; }
+.ip-label { font: 400 .75rem/1.5 system-ui, sans-serif; color: var(--muted); }
 .identifier { font-size: .75rem; color: var(--muted); margin-top: .5rem; }
 .identifier code { display: block; font: .72rem/1.55 var(--mono); }
 .placeholder, .subtle { font-size: .87rem; }

@@ -28,6 +28,7 @@ type nodeState struct {
 
 type snapshot struct {
 	Host      string            `json:"host"`
+	PublicIPs map[string]string `json:"publicIPs,omitempty"`
 	FirstPort int               `json:"firstPort"`
 	LastPort  int               `json:"lastPort"`
 	ScannedAt time.Time         `json:"scannedAt"`

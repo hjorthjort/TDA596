@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 set -eu
+source "$(dirname -- "$0")/cloud.sh"
 
 usage() {
-    echo "Usage: $0 [SLOTS [STEPS]]"
+    echo "Usage: $0 [--cloud] [SLOTS [STEPS]]"
     echo "  Randomly join or crash peers in SLOTS extra ports (default 5)."
     echo "  Run for STEPS changes or until Ctrl-C if omitted."
-    echo "  FIRST_PORT=4170   Existing loopback peer to join through"
+    echo "  FIRST_PORT=4170   Existing peer to join through"
     echo "  CHURN_PORT=4180   First extra port (defaults to FIRST_PORT + 10)"
     echo "  CHURN_DELAY=5     Seconds between changes"
+    cloud_help
 }
 
 if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then
@@ -43,6 +45,7 @@ cleanup() {
         kill -KILL "$pid" 2>/dev/null || true
     done
     wait 2>/dev/null || true
+    if $cloud; then cloud_cleanup; fi
     rm -rf -- "$run_dir"
 }
 trap cleanup EXIT
@@ -50,11 +53,19 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
 
-go build -o "$run_dir/chord" .
+host=127.0.0.1
+if $cloud; then
+    cloud_init "$slots"
+    cloud_forward "$start" "$slots"
+    cloud_prepare "$start" "$slots" churn
+    host=${cloud_ips[0]}
+else
+    go build -o "$run_dir/chord" .
+    # Keep local interactive peers' stdin open, as in run-ring.sh.
+    mkfifo "$run_dir/stdin"
+    exec 3<>"$run_dir/stdin"
+fi
 cd -- "$run_dir"
-# Keep the interactive peers' stdin open, as in run-ring.sh.
-mkfifo stdin
-exec 3<>stdin
 
 # Waiting on a background sleep lets the signal traps run even during long delays.
 pause_churn() {
@@ -66,6 +77,16 @@ join_peer() {
     local port=$1 pid attempt line id
     # A reused port represents a new peer, with its own position and empty storage.
     id=$(od -An -N 20 -tx1 /dev/urandom | tr -d '[:space:]')
+    if $cloud; then
+        if ! cloud_start "$port" -i "0x$id" -ja "$host" -jp "$first" > "peer-$port.log" 2>&1; then
+            cat "peer-$port.log" >&2
+            cloud_stop "$((port - start))" reset || exit 1
+            return 1
+        fi
+        peers[port]=live
+        echo "Joined ${cloud_ips[port-start]}:$port (screen $cloud_session-$port, ID $id)"
+        return
+    fi
     mkdir "peer-$port" || exit 1
     : > "peer-$port.log"
     (
@@ -93,6 +114,12 @@ join_peer() {
 
 crash_peer() {
     local port=$1 pid=${peers[$1]}
+    if $cloud; then
+        cloud_stop "$((port - start))" reset
+        unset 'peers[port]'
+        echo "Crashed ${cloud_ips[port-start]}:$port"
+        return
+    fi
     # Only signal a job still owned by this shell. Never look up PIDs by port.
     if ! jobs -pr | grep -qx "$pid"; then
         echo "Peer $port exited unexpectedly." >&2
@@ -106,7 +133,7 @@ crash_peer() {
     echo "Crashed 127.0.0.1:$port (PID $pid)"
 }
 
-echo "Joining via 127.0.0.1:$first. Include ports $start-$last in the viewer."
+echo "Joining via $host:$first. Include ports $start-$last in the viewer."
 echo "Press Ctrl-C to stop the extra peers."
 peers=()
 for ((step=1; steps == 0 || step <= steps; step++)); do

@@ -38,7 +38,7 @@ func startViewerTestPeer(t *testing.T) (int, nodeRef) {
 func TestViewerScanRange(t *testing.T) {
 	defaultPort, original := startViewerTestPeer(t)
 	port, added := startViewerTestPeer(t)
-	handler := viewer("127.0.0.1", defaultPort, defaultPort)
+	handler := viewer("127.0.0.1", defaultPort, defaultPort, nil)
 	for _, tt := range []struct {
 		query    string
 		wantPort int
@@ -67,5 +67,19 @@ func TestViewerScanRange(t *testing.T) {
 		if w.Code != http.StatusBadRequest {
 			t.Errorf("GET %q returned %d, want 400", query, w.Code)
 		}
+	}
+}
+
+func TestViewerPublicIPs(t *testing.T) {
+	port, peer := startViewerTestPeer(t)
+	handler := viewer("127.0.0.1", port, port, map[string]string{"127.0.0.1": "192.0.2.1"})
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/topology", nil))
+	var got snapshot
+	if err := json.NewDecoder(w.Body).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got.PublicIPs["127.0.0.1"] != "192.0.2.1" || len(got.Nodes) != 1 || got.Nodes[0].Self != peer {
+		t.Fatalf("expected public IP alongside unchanged peer address, got %+v", got)
 	}
 }

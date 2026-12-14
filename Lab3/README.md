@@ -72,6 +72,70 @@ A node is marked **Orphan** when its successor chain enters a ring that bypasses
 
 Select a port to see the reason for its status. The next scan recomputes membership, so you can watch transient orphans rejoin during stabilization.
 
+## Run an interactive ring on EC2
+
+From `Lab3`, start one peer per running EC2 instance and keep the launcher open.
+
+```sh
+./run-ring.sh --cloud 8
+```
+
+The scripts select running instances with a **Name** tag matching `chord-node*` in `us-east-1`. They sort by instance ID, use the first eight for this example and stop before uploading if too few match. The first instance bootstraps the ring. Keep the matching set stable during the experiment.
+
+Each new cloud ring starts with empty storage. Before uploading, the launcher removes databases, logs and binaries left by inactive Chord deployments on the selected hosts. It leaves active Screen sessions and unrelated files alone. Viewer-only runs, churn and file checks skip this cleanup.
+
+- On your laptop, install Go, the AWS CLI, OpenSSH and tmux. The AWS CLI needs permission to describe instances.
+- Use Linux ARM64 or x86-64 hosts with Bash and GNU Screen installed. SSH defaults to `ec2-user` with `~/.ssh/tda596-aws.pem`. Each host needs a public IPv4 address for SSH and a private IPv4 address reachable by the other hosts.
+- On hosts with `dnf` and passwordless sudo, run `INSTALL_SCREEN=1 ./run-ring.sh --cloud 8` to install GNU Screen wherever it is missing. It stays installed after cleanup.
+- Allow SSH from your laptop and TCP **4170–4177** between instances for eight peers. Keep the RPC ports private. The viewer runs locally and uses SSH port forwarding through the first host.
+
+The launcher builds the Linux executable locally, uploads it and starts each peer in a detached Screen session. After the last join, **paste the printed command into a second terminal**. It opens one tiled tmux window with an SSH pane per peer, labeled `peer-4170`, `peer-4171`, and so on. Type `PrintState`, `Lookup <filename>` or `Quit` at a peer’s prompt. Paths for `StoreFile` are on that remote host.
+
+After a successful `Quit`, the pane stays open at an interactive shell on the same EC2 host. Type `exit` at the shell prompt to close the SSH connection and pane.
+
+The viewer’s node list and details show each peer’s **private** Chord address and **public** SSH IP. The same addresses appear in tmux. If a pane is too narrow for both, select it to read the full addresses in the status bar.
+
+Press **Ctrl-B** followed by an **arrow key** to move between panes. **Ctrl-B z** toggles zoom on the selected pane. **Ctrl-B d** detaches from tmux and leaves the ring running. Run the printed command again to reconnect or combine an existing set of peer windows into one grid. **Ctrl-C in the launcher** stops the viewer and this run’s Screen sessions and removes their temporary data. The EC2 instances stay running.
+
+Use the same settings for the other scripts in separate terminals.
+
+```sh
+./push-files.sh --cloud 20
+./churn.sh --cloud 3 12
+```
+
+The file check runs on the bootstrap host so it can reach every private address. Churn uses one extra port per slot on the first three hosts in this example. Allow TCP **4180–4182** between hosts and extend the viewer range to `4170-4182`. Stopping churn removes only its extra peers. `./run-ring.sh --cloud 0` opens just the viewer and forwards one port per matching host, up to 11.
+
+Override `AWS_REGION`, `CLOUD_NAME` (the Name tag pattern), `SSH_USER` or `KEYFILE` as needed. Use `KEYFILE=-` for your SSH agent or SSH config. The same port and timing settings work locally and in the cloud.
+
+### Stop and restart one EC2 peer
+
+**Keep `run-ring.sh` running.** In the peer’s tmux pane, type `Quit` to hand off its files and leave the ring. If you see `Quit error`, wait for the ring to stabilize and retry. To simulate a crash, press **Ctrl-C in the peer’s pane** instead. Pressing Ctrl-C in the launcher stops the entire ring.
+
+After `Quit`, run this in the same pane’s shell to restart the peer and return to the Chord prompt.
+
+```sh
+./start.sh
+```
+
+Each cloud deployment installs this helper in the peer directory. It reuses the original private IP, port, storage and Screen session name. It tries the other deployed peers in order, so even the original bootstrap peer can rejoin. If none are reachable in a multi-peer deployment, it stops to avoid creating a separate ring. If the peer is already running, the helper attaches to it.
+
+If you closed the pane, SSH back into that instance using its public IP and run `~/chord-ABC123/peer/start.sh`. Replace `chord-ABC123` with the session name from the launcher’s printed attach command.
+
+```sh
+ssh -i ~/.ssh/tda596-aws.pem ec2-user@PUBLIC_IP
+```
+
+To restart manually, run `ls -d ~/chord-*/` on the instance and find the session directory. Use the restarting peer’s original private IP and port for `-a` and `-p`, and **any surviving peer’s** private IP and port for `-ja` and `-jp`.
+
+```sh
+cd ~/chord-ABC123/peer
+screen -c /dev/null -dmS chord-ABC123-4173 ../chord \
+    -a 10.0.0.4 -p 4173 -ja 10.0.0.1 -jp 4170
+```
+
+Keep the Screen name in the form `<session>-<port>` so the launcher can find it. In the original pane, run `screen -r chord-ABC123-4173` to return to the Chord prompt. If you used a separate SSH connection, type `exit` and rerun the printed attach command on your laptop to restore the missing pane. Use `PrintState` to check that the peer rejoined.
+
 ## Test file placement and node failures
 
 Start `./run-ring.sh 5` and wait for the ring to stabilize. Run either script from another terminal in `Lab3`. Both use an existing peer at `127.0.0.1:4170`. Set `FIRST_PORT` to use a different local peer.

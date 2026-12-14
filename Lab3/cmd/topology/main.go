@@ -31,7 +31,7 @@ func portRange(value string) (int, int, error) {
 	return start, end, nil
 }
 
-func viewer(host string, firstPort, lastPort int) http.Handler {
+func viewer(host string, firstPort, lastPort int, publicIPs map[string]string) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /", http.FileServerFS(assets))
 	// Multiple open tabs share the same concurrency limit for probing peers.
@@ -61,6 +61,8 @@ func viewer(host string, firstPort, lastPort int) http.Handler {
 			return
 		}
 		state := scan(r.Context(), host, start, end)
+		// Metadata for display only. All probes still go through the configured host.
+		state.PublicIPs = publicIPs
 		if r.Context().Err() == nil {
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("Cache-Control", "no-store")
@@ -76,6 +78,15 @@ func main() {
 	host := flag.String("host", "127.0.0.1", "host where the Chord nodes listen")
 	ports := flag.String("ports", "4170-4180", "inclusive Chord port range, or a single port")
 	webPort := flag.Int("web-port", 8080, "local port for the viewer (0 picks an available port)")
+	publicIPs := make(map[string]string)
+	flag.Func("public-ip", "private=public IPv4 pair for an EC2 peer (repeatable)", func(pair string) error {
+		private, public, ok := strings.Cut(pair, "=")
+		if !ok || net.ParseIP(private).To4() == nil || net.ParseIP(public).To4() == nil {
+			return fmt.Errorf("expected private=public IPv4 pair, got %q", pair)
+		}
+		publicIPs[private] = public
+		return nil
+	})
 	flag.Parse()
 	first, last, err := portRange(*ports)
 	if err != nil {
@@ -89,7 +100,11 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Printf("Open http://%s to inspect Chord nodes at %s on ports %d–%d\n", listener.Addr(), *host, first, last)
-	server := http.Server{Handler: viewer(*host, first, last), ReadHeaderTimeout: 5 * time.Second}
+	location := "at " + *host
+	if len(publicIPs) > 0 {
+		location = "on EC2 via SSH"
+	}
+	fmt.Printf("Open http://%s to inspect Chord nodes %s on ports %d–%d\n", listener.Addr(), location, first, last)
+	server := http.Server{Handler: viewer(*host, first, last, publicIPs), ReadHeaderTimeout: 5 * time.Second}
 	log.Fatal(server.Serve(listener))
 }

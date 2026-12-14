@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 set -e
+source "$(dirname -- "$0")/cloud.sh"
 
 usage() {
-    echo "Usage: $0 SIZE"
+    echo "Usage: $0 [--cloud] SIZE"
     echo "  Pass 0 for SIZE to start only the viewer (scans up to 11 ports)."
-    echo "  FIRST_PORT=4170   First loopback port to scan or start peers on"
+    echo "  FIRST_PORT=4170   First port to scan or start peers on"
     echo "  WEB_PORT=8080     Viewer port (0 selects an available port)"
     echo "  JOIN_DELAY=4      Seconds between joins (0 starts peers back to back)"
+    cloud_help
 }
 
 if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then
@@ -45,6 +47,7 @@ cleanup() {
         kill -CONT "$pid" 2>/dev/null || true
     done
     wait
+    if $cloud; then cloud_cleanup; fi
     rm -rf -- "$run_dir"
 }
 trap cleanup EXIT
@@ -52,7 +55,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
 
-if (( size == 0 )); then
+if $cloud || (( size == 0 )); then
     go build -o "$run_dir/" ./cmd/topology
     exec 3</dev/null
 else
@@ -60,6 +63,14 @@ else
     # A peer's interactive CLI exits on EOF. Keep the FIFO open for the entire run.
     mkfifo "$run_dir/stdin"
     exec 3<>"$run_dir/stdin"
+fi
+if $cloud; then
+    cloud_init "$size"
+    if (( size == 0 && last - first + 1 > ${#cloud_hosts[@]} )); then
+        last=$((first + ${#cloud_hosts[@]} - 1))
+    fi
+    cloud_forward "$first" "$((last - first + 1))"
+    if (( size > 0 )); then cloud_prepare "$first" "$size" ring; fi
 fi
 cd -- "$run_dir"
 
@@ -94,19 +105,34 @@ start() {
     exit 1
 }
 
-start viewer "Open http" ./topology -ports "$first-$last" -web-port "$web"
+viewer_args=(-ports "$first-$last" -web-port "$web")
+if $cloud; then
+    for i in "${!cloud_ips[@]}"; do
+        viewer_args+=(-public-ip "${cloud_ips[i]}=${cloud_hosts[i]##*@}")
+    done
+fi
+start viewer "Open http" ./topology "${viewer_args[@]}"
 if (( size == 0 )); then
     echo "Press Ctrl-C to stop the viewer."
 else
     echo "Press Ctrl-C to stop the viewer and all peers."
-    start "peer-$first" "Created new" ./chord -a 127.0.0.1 -p "$first"
+    if $cloud; then
+        cloud_start "$first"
+    else
+        start "peer-$first" "Created new" ./chord -a 127.0.0.1 -p "$first"
+    fi
     for ((port=first+1; port<=last; port++)); do
         for ((elapsed=0; elapsed<delay; elapsed++)); do
             check_children
             sleep 1
         done
-        start "peer-$port" "Joined ring" ./chord -a 127.0.0.1 -p "$port" -ja 127.0.0.1 -jp "$first"
+        if $cloud; then
+            cloud_start "$port" -ja "${cloud_ips[0]}" -jp "$first"
+        else
+            start "peer-$port" "Joined ring" ./chord -a 127.0.0.1 -p "$port" -ja 127.0.0.1 -jp "$first"
+        fi
     done
+    if $cloud; then cloud_attach_command; fi
 fi
 
 # Peers can now be killed independently to observe the remaining ring.

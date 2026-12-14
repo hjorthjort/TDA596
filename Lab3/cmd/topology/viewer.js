@@ -8,6 +8,7 @@
   const observed = new Map();
   const known = new Map();
   const holders = new Map();
+  let publicIPs = new Map();
   let fileKeys = {};
   let selectedFile = null;
   let selected = null;
@@ -43,6 +44,26 @@
     return Boolean(ref?.address && ref.id);
   }
 
+  // The EC2 mapping is per host. Different peers on the same host can use different ports.
+  function publicIP(ref) {
+    return publicIPs.get(ref.address.split(":", 1)[0]);
+  }
+
+  function addressLabel(ref) {
+    const ip = publicIP(ref);
+    return ip ? `Private ${ref.address} · Public ${ip}` : ref.address;
+  }
+
+  function showAddresses(container, ref) {
+    const ip = publicIP(ref);
+    if (!ip) return;
+    container.classList.add("ip-pair");
+    container.replaceChildren(
+      element("span", "ip-label", "Private"), element("span", "", ref.address),
+      element("span", "ip-label", "Public"), element("span", "", ip),
+    );
+  }
+
   function select(key) {
     if ((key === null || known.has(key)) && key !== selected) {
       selected = key;
@@ -54,7 +75,7 @@
   function drawGraph() {
     const kinds = new Set(Array.from(layers.querySelectorAll("input:checked"), input => input.value));
     const trace = drawKeyInfo();
-    renderGraph(byID("graph"), nodes, kinds, selected, select, ringCount, trace);
+    renderGraph(byID("graph"), nodes, kinds, selected, select, ringCount, trace, addressLabel);
   }
 
   function drawKeyInfo() {
@@ -151,9 +172,10 @@
     if (valid(ref)) {
       const key = refKey(ref);
       const link = element("button", "", ref.address);
+      if (section.classList.contains("roster")) showAddresses(link, ref);
       link.type = "button";
-      link.title = ref.id;
-      link.setAttribute("aria-label", `Inspect ${ref.address}, ID ${ref.id}`);
+      link.title = `Inspect ${addressLabel(ref)}, ID ${ref.id}`;
+      link.setAttribute("aria-label", link.title);
       link.addEventListener("click", () => select(key));
       row.append(link);
     } else {
@@ -173,7 +195,7 @@
     for (const ref of refs) {
       const link = element("a", "", ref.address);
       link.href = "#details-title";
-      link.title = `Inspect ${ref.address}, ID ${ref.id}`;
+      link.title = `Inspect ${addressLabel(ref)}, ID ${ref.id}`;
       link.addEventListener("click", () => select(refKey(ref)));
       links.append(link);
     }
@@ -242,7 +264,9 @@
       }
       return;
     }
-    inspector.append(element("p", "address", ref.address));
+    const address = element("p", "address", ref.address);
+    showAddresses(address, ref);
+    inspector.append(address);
     const identity = element("p", "identifier", "Node ID");
     identity.append(element("code", "", ref.id));
     inspector.append(identity);
@@ -273,16 +297,18 @@
   }
 
   function showScan(scan) {
-    byID("scope").textContent = `${scan.host} · Ports ${scan.firstPort}–${scan.lastPort}`;
+    const scope = scan.publicIPs ? "EC2 via SSH" : scan.host;
+    byID("scope").textContent = `${scope} · Ports ${scan.firstPort}–${scan.lastPort}`;
     byID("updated").textContent = "Last scan " + new Date(scan.scannedAt).toLocaleTimeString();
     byID("count").textContent = `${scan.nodes.length} responding ${scan.nodes.length === 1 ? "node" : "nodes"}`;
     const empty = byID("empty");
     empty.hidden = scan.nodes.length > 0;
     empty.textContent = "No Chord nodes responded in this port range.";
-    const data = JSON.stringify(scan.nodes);
+    const data = JSON.stringify([scan.nodes, scan.publicIPs]);
     if (data === lastData && scan.ringCount === ringCount) return;
     lastData = data;
     nodes = scan.nodes;
+    publicIPs = new Map(Object.entries(scan.publicIPs ?? {}));
     fileKeys = scan.fileKeys;
     ringCount = scan.ringCount;
     observed.clear();
