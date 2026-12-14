@@ -83,24 +83,26 @@ For the [grading demonstration](instructions.pdf#page=7), run this from `Lab3` a
 This prepares all eight machines and starts the topology viewer with **zero Chord nodes**.
 
 1. Paste the printed attach command into a second terminal. The eight tmux panes open at remote shell prompts.
-2. In **`peer-4170`**, run `./start.sh` to create the ring. Wait for the Chord prompt and check `PrintState`.
+2. In **any one pane**, run `./start.sh --create` to create the ring. Wait for the Chord prompt and check `PrintState`.
 3. Run `./start.sh` in one more pane at a time. Wait for each join to finish before starting the next. The viewer shows the ring grow.
 4. To demonstrate a crash, press **Ctrl-C in a peer’s pane**. Run `./start.sh` there again to rejoin through a surviving peer. This also works for the first peer.
 
-If you set `FIRST_PORT`, start the pane with that port first. For automatic startup, use `./run-ring.sh --cloud 8` without `--manual`. The launcher starts peers in order with `JOIN_DELAY` seconds between joins and prints the attach command after the last join.
+All machines get the same `start.sh`. Each reads its own address, port and list of other peers from `.lab3-peer`. `FIRST_PORT` sets the beginning of the port range. You can start the panes in any order. For automatic startup, use `./run-ring.sh --cloud 8` without `--manual`. The launcher starts peers in port order with `JOIN_DELAY` seconds between joins and prints the attach command after the last join.
 
 ### Cloud setup
 
-The scripts select running instances with a **Name** tag matching `chord-node*` in `us-east-1`. They sort by instance ID, use the first eight for this example and stop before uploading if too few match. The first instance bootstraps the ring. Keep the matching set stable during the experiment.
+The scripts select running instances with a **Name** tag matching `chord-node*` in `us-east-1`. They sort by instance ID, use the first eight for this example and stop before uploading if too few match. Keep the matching set stable during the experiment.
 
 Each new cloud ring starts with empty storage. Before uploading, the launcher removes databases, logs and binaries left by inactive Chord deployments on the selected hosts. It leaves active Screen sessions and unrelated files alone. Viewer-only runs, churn and file checks skip this cleanup.
 
 - On your laptop, install Go, the AWS CLI, OpenSSH and tmux. The AWS CLI needs permission to describe instances.
-- Use Linux ARM64 or x86-64 hosts with Bash and GNU Screen installed. SSH defaults to `ec2-user` with `~/.ssh/tda596-aws.pem`. Each host needs a public IPv4 address for SSH and a private IPv4 address reachable by the other hosts.
+- Use Linux ARM64 or x86-64 hosts with Bash, GNU Screen, `tar` and `timeout` installed. SSH defaults to `ec2-user` with `~/.ssh/tda596-aws.pem`. Each host needs a public IPv4 address for SSH and a private IPv4 address reachable by the other hosts.
 - On hosts with `dnf` and passwordless sudo, run `INSTALL_SCREEN=1 ./run-ring.sh --cloud --manual 8` to install GNU Screen wherever it is missing. It stays installed after cleanup.
 - Allow SSH from your laptop and TCP **4170–4177** between instances for eight peers. Keep the RPC ports private. The viewer runs locally and uses SSH port forwarding through the first host.
 
 The launcher builds the Linux executable locally and uploads it to each host. Each peer runs in GNU Screen. The attach command opens one tiled tmux window with an SSH pane per peer, labeled `peer-4170`, `peer-4171`, and so on. Type `PrintState`, `Lookup <filename>` or `Quit` at a peer’s prompt. Paths for `StoreFile` are on that remote host.
+
+The launcher copies `Lab3/testfiles/` to every host. At any Chord prompt, run `StoreFile testfiles/foo.txt`. From another peer, run `Lookup foo.txt` to read the stored contents. Uploading the directory alone leaves the ring empty.
 
 After a successful `Quit`, the pane stays open at an interactive shell on the same EC2 host. Type `exit` at the shell prompt to close the SSH connection and pane.
 
@@ -115,7 +117,7 @@ Use the same settings for the other scripts in separate terminals.
 ./churn.sh --cloud 3 12
 ```
 
-The file check runs on the bootstrap host so it can reach every private address. Churn uses one extra port per slot on the first three hosts in this example. Allow TCP **4180–4182** between hosts and extend the viewer range to `4170-4182`. Stopping churn removes only its extra peers. `./run-ring.sh --cloud 0` opens just the viewer and forwards one port per matching host, up to 11.
+The file check and churn find a reachable peer even when the Chord process on port 4170 is stopped. Churn uses one extra port per slot on the first three hosts in this example. Allow TCP **4180–4182** between hosts and extend the viewer range to `4170-4182`. Stopping churn removes only its extra peers. `./run-ring.sh --cloud 0` opens just the viewer and forwards one port per matching host, up to 11.
 
 Override `AWS_REGION`, `CLOUD_NAME` (the Name tag pattern), `SSH_USER` or `KEYFILE` as needed. Use `KEYFILE=-` for your SSH agent or SSH config. The same port and timing settings work locally and in the cloud.
 
@@ -131,7 +133,7 @@ After `Quit`, run this in the same pane’s shell to restart the peer and return
 
 Each cloud deployment installs this helper in the peer directory. It reuses the original private IP, port, storage and Screen session name. It tries the other deployed peers in order, so even the original bootstrap peer can rejoin. If the peer is already running, the helper attaches to it.
 
-After the first launch, `./start.sh` in a multi-peer deployment refuses to create another ring when it cannot reach a survivor. If **all peers have stopped**, run `./start.sh --create` in the first pane, then `./start.sh` in each remaining pane. This reuses the deployment’s storage. A fresh deployment starts with empty storage.
+`./start.sh` refuses to create another ring when it cannot reach a survivor. If **all peers have stopped**, run `./start.sh --create` in any one pane, then `./start.sh` in each remaining pane. This reuses the deployment’s storage. A fresh deployment starts with empty storage.
 
 If you closed the pane, SSH back into that instance using its public IP and run `~/chord-ABC123/peer/start.sh`. Replace `chord-ABC123` with the session name from the launcher’s printed attach command.
 

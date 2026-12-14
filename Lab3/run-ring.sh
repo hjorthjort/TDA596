@@ -129,7 +129,7 @@ if (( size == 0 )); then
     echo "Press Ctrl-C to stop the viewer."
 elif $manual; then
     echo "Prepared $size cloud hosts. No Chord peers have started."
-    echo "Run ./start.sh in peer-$first to create the ring, then in each other pane when ready."
+    echo "Run ./start.sh --create in any one pane, then ./start.sh in each other pane when ready."
     echo "Keep this launcher open. Ctrl-C here stops the viewer and all peers."
     cloud_attach_command
 else

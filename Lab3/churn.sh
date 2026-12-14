@@ -6,7 +6,7 @@ usage() {
     echo "Usage: $0 [--cloud] [SLOTS [STEPS]]"
     echo "  Randomly join or crash peers in SLOTS extra ports (default 5)."
     echo "  Run for STEPS changes or until Ctrl-C if omitted."
-    echo "  FIRST_PORT=4170   Existing peer to join through"
+    echo "  FIRST_PORT=4170   Local peer port or first port in the cloud deployment"
     echo "  CHURN_PORT=4180   First extra port (defaults to FIRST_PORT + 10)"
     echo "  CHURN_DELAY=5     Seconds between changes"
     cloud_help
@@ -53,12 +53,10 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
 
-host=127.0.0.1
 if $cloud; then
-    cloud_init "$slots"
+    cloud_init "$slots" all
     cloud_forward "$start" "$slots"
     cloud_prepare "$start" "$slots" churn
-    host=${cloud_ips[0]}
 else
     go build -o "$run_dir/chord" .
     # Keep local interactive peers' stdin open, as in run-ring.sh.
@@ -74,11 +72,12 @@ pause_churn() {
 }
 
 join_peer() {
-    local port=$1 pid attempt line id
+    local port=$1 pid attempt line id contact
     # A reused port represents a new peer, with its own position and empty storage.
     id=$(od -An -N 20 -tx1 /dev/urandom | tr -d '[:space:]')
     if $cloud; then
-        if ! cloud_start "$port" -i "0x$id" -ja "$host" -jp "$first" > "peer-$port.log" 2>&1; then
+        contact=$(cloud_contact "$first") || exit 1
+        if ! cloud_start "$port" -i "0x$id" -ja "${contact%:*}" -jp "${contact#*:}" > "peer-$port.log" 2>&1; then
             cat "peer-$port.log" >&2
             cloud_stop "$((port - start))" reset || exit 1
             return 1
@@ -133,7 +132,11 @@ crash_peer() {
     echo "Crashed 127.0.0.1:$port (PID $pid)"
 }
 
-echo "Joining via $host:$first. Include ports $start-$last in the viewer."
+if $cloud; then
+    echo "Joining through a reachable cloud peer. Include ports $start-$last in the viewer."
+else
+    echo "Joining via 127.0.0.1:$first. Include ports $start-$last in the viewer."
+fi
 echo "Press Ctrl-C to stop the extra peers."
 peers=()
 for ((step=1; steps == 0 || step <= steps; step++)); do
@@ -152,7 +155,7 @@ for ((step=1; steps == 0 || step <= steps; step++)); do
         retries=0
         until join_peer "$port"; do
             if ! grep -q '^Error: join failed:' "peer-$port.log"; then
-                echo "Peer $port failed to join via $first." >&2
+                echo "Peer $port failed to join." >&2
                 exit 1
             fi
             if (( retries >= 2 )); then
