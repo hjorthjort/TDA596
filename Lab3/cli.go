@@ -20,14 +20,22 @@ func (n *Node) printState(w io.Writer) {
 	} else {
 		fmt.Fprintf(w, "Predecessor: ID=%s Address=%s\n", n.Predecessor.ID, n.Predecessor.Address)
 	}
-	fmt.Fprintln(w, "Stored files:")
-	files := make([]string, 0, len(n.Files))
-	for f := range n.Files {
-		files = append(files, f)
+	var owned, replicas, unknown []string
+	ownershipKnown := n.Predecessor != nil || n.isOwnSuccessorLocked()
+	for name := range n.Files {
+		switch {
+		case !ownershipKnown:
+			unknown = append(unknown, name)
+		case n.ownsFileLocked(name):
+			owned = append(owned, name)
+		default:
+			replicas = append(replicas, name)
+		}
 	}
-	sort.Strings(files)
-	for _, f := range files {
-		fmt.Fprintf(w, "  %s\n", f)
+	printFiles(w, "Owned files:", owned)
+	printFiles(w, "Replicated files:", replicas)
+	if len(unknown) > 0 {
+		printFiles(w, "Files with unknown ownership:", unknown)
 	}
 	fmt.Fprintln(w, "Successors:")
 	for i, r := range n.Successors {
@@ -41,6 +49,14 @@ func (n *Node) printState(w io.Writer) {
 			fmt.Fprintf(w, "  %d: ID=%s Address=%s\n", i, r.ID, r.Address)
 			previous = r
 		}
+	}
+}
+
+func printFiles(w io.Writer, heading string, files []string) {
+	fmt.Fprintln(w, heading)
+	sort.Strings(files)
+	for _, name := range files {
+		fmt.Fprintf(w, "  %s\n", name)
 	}
 }
 

@@ -173,6 +173,8 @@ Quit
 
 `StoreFile` uses the local file's basename as its key/name. `Lookup` takes that same filename. The file contents are sent to the node responsible for SHA-1(filename).
 
+`PrintState` lists the peer's **Owned files** and **Replicated files** separately, each in alphabetical order. If a peer in a multi-node ring loses its predecessor, it lists local files under **Files with unknown ownership** until it learns its new predecessor.
+
 ## Notes and limitations
 
 - Node identifiers and file keys are 160-bit SHA-1 values. `-i` accepts a decimal integer, a 40-character hexadecimal value, or a `0x`-prefixed hexadecimal value.

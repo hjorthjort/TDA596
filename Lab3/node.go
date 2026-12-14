@@ -33,9 +33,13 @@ func (n *Node) selfID() *big.Int {
 	return n.SelfRef.id()
 }
 
+func (n *Node) isOwnSuccessorLocked() bool {
+	return len(n.Successors) > 0 && same(n.successorLocked(), n.SelfRef)
+}
+
 func (n *Node) ownsFileLocked(name string) bool {
 	if n.Predecessor == nil {
-		return len(n.Successors) > 0 && same(n.successorLocked(), n.SelfRef)
+		return n.isOwnSuccessorLocked()
 	}
 	return between(hashString(name), n.Predecessor.id(), n.selfID(), true)
 }
